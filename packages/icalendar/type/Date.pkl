@@ -21,7 +21,7 @@ module icalendar.type.Date
 import "Date.pkl"
 
 // language=Regexp
-hidden const dateRegex = "([0-9]{4})(0[1-9]|1[12])(0[1-9]|[12][0-9]|3[01])"
+hidden const dateRegex = "([0-9]{4})(0[1-9]|1[012])(0[1-9]|[12][0-9]|3[01])"
 typealias DateString = String(matches(Regex(dateRegex)))
 
 /// Year value.
