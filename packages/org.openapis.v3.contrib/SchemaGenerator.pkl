@@ -115,7 +115,14 @@ local function addBaseSchema(declaration: reflect.Declaration): Mixin<Schema> = 
   // indication of the underlying type. Therefore, we only apply the title when the
   // declaration is not a property.
   when (!(declaration is reflect.Property)) {
-    title = declaration.name
+    title =
+      if (
+        declaration is reflect.Class
+          && declaration.reflectee == declaration.enclosingDeclaration.moduleClass.reflectee
+      )
+        declaration.enclosingDeclaration.name
+      else
+        declaration.name
   }
   when (!declaration.annotations.filter((a) -> a is Deprecated).isEmpty) {
     deprecated = true

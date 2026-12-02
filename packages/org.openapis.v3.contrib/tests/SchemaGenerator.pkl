@@ -22,6 +22,7 @@ import "@openapi/Schema.pkl"
 import "../examples/Finch.pkl"
 import "../examples/SwallowSchema.pkl"
 import "../SchemaGenerator.pkl"
+import "fixtures/moduleUnion/MyApi.pkl"
 import "fixtures/SelfReference.pkl"
 
 local schema = SchemaGenerator.generate(SwallowSchema.Swallow)
@@ -41,6 +42,14 @@ facts {
   ["generates basic metadata"] {
     schema.title == "Swallow"
     schema.description == "This is a Swallow"
+  }
+  ["uses the full module names for union members"] {
+    local api = SchemaGenerator.generate(MyApi)
+    local variant = api.properties!!["variant"] as Schema
+    api.title == "my_api.MyApi"
+    variant.title == "Variant"
+    variant.oneOf!!.toList().map((member) -> (member as Schema).title)
+      == List("my_api.Foo", "my_api.Bar")
   }
   ["listings are encoded as arrays"] {
     local nicknameSchema = schema.properties!!["nicknames"] as Schema
