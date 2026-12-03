@@ -33,7 +33,9 @@ local isExternalSchema = (baseUri: net.Url) -> (schema: JsonSchema) ->
   if (schema.$$refUri == null)
     false
   else
-    let (resolvedUri = baseUri.resolve(schema.$$refUri!!))
+    let (
+      resolvedUri = if (baseUri.isAbsolute) baseUri.resolve(schema.$$refUri!!) else schema.$$refUri
+    )
       baseUri.scheme != resolvedUri.scheme
         || baseUri.authority != resolvedUri.authority
         || baseUri.path != resolvedUri.path

@@ -68,16 +68,18 @@ local function availableAfter(version: JsonSchemaVersion) =
       else
         currentVersion >= availableAfterVersion
 
-local parseUri = (it) -> net.Url(it)
+local parseUri = (it: String) -> net.Url(it)
 
 /// The base-level schema.
 ///
 /// This is a utility property to help with resolving references.
 hidden $$baseSchema: JsonSchema?
 
+// noinspection TypeMismatch
 /// The ID as an instance of [net.Url].
 hidden fixed $$idUri: net.Url? = $id?.ifNonNull(parseUri)
 
+// noinspection TypeMismatch
 /// The reference as an instance of [net.Url].
 hidden fixed $$refUri: net.Url? = $ref?.ifNonNull(parseUri)
 

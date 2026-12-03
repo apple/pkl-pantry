@@ -104,7 +104,7 @@ local function isSameDocument(origin: net.Url, ref: net.Url) =
 /// The returned schema merges the resolved schema into [schema].
 function resolveRef(baseUri: net.Url, schema: JsonSchema): JsonSchema.Schema? =
   let (ref = schema.$$refUri!!)
-  let (parts = parseJsonPointer(ref.fragment ?? ""))
+  let (parts = parseJsonPointer(ref.rawFragment ?? ""))
     if (isSameDocument(baseUri, ref))
       resolveRefImpl(schema.$$baseSchema, parts.drop(1), ref)
         .ifNonNull((it) -> (
