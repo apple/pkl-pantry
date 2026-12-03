@@ -19,11 +19,11 @@
 /// JSON Schema 4 isn't supported because of breaking changes in how [exclusiveMinimum] and [exclusiveMaximum] work.
 ///
 /// JSON Schema documentation can be found at <https://json-schema.org>.
+@ModuleInfo { minPklVersion = "0.33.0" }
 open module org.json_schema.JsonSchema
 
+import "pkl:net"
 import "pkl:reflect"
-
-import "@uri/URI.pkl"
 
 import "JsonSchema.pkl"
 
@@ -56,7 +56,7 @@ hidden versions: List<String> =
     .filterIsInstance(reflect.StringLiteralType)
     .map((it) -> it.value)
 
-/// Ensures that this document's [`$schema`] is later than [version].
+/// Ensures that this document's [$schema] is later than [version].
 local function availableAfter(version: JsonSchemaVersion) =
   if ($schema == null) // If $schema is unset, skip this check.
     true
@@ -68,18 +68,18 @@ local function availableAfter(version: JsonSchemaVersion) =
       else
         currentVersion >= availableAfterVersion
 
-local parseUri = (it) -> URI.parse(it)
+local parseUri = (it) -> net.Url(it)
 
 /// The base-level schema.
 ///
 /// This is a utility property to help with resolving references.
 hidden $$baseSchema: JsonSchema?
 
-/// The ID as an instance of [URI].
-/** final */ hidden $$idUri: URI? = $id?.ifNonNull(parseUri)
+/// The ID as an instance of [net.Url].
+hidden fixed $$idUri: net.Url? = $id?.ifNonNull(parseUri)
 
-/// The reference as an instance of [URI].
-/** final */ hidden $$refUri: URI? = $ref?.ifNonNull(parseUri)
+/// The reference as an instance of [net.Url].
+hidden fixed $$refUri: net.Url? = $ref?.ifNonNull(parseUri)
 
 // region Core
 /// URI-reference for the schema.
@@ -103,7 +103,7 @@ $ref: String?
 /// The presence of this property declares that this object represents a JSON Schema, and also
 /// represents the version that the schema was written against.
 ///
-/// It is recommended that all JSON Schemas have a [`$schema`] entry,
+/// It is recommended that all JSON Schemas have a [$schema] entry,
 /// which must be at the root.  Therefore most of the time, you'll want
 /// this at the root of your schema:
 ///

@@ -14,10 +14,11 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 /// Support for generating classes.
-@ModuleInfo { minPklVersion = "0.25.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 @Unlisted
 module k8s.contrib.crd.internal.ModuleGenerator
 
+import "pkl:net"
 import "pkl:reflect"
 
 import "@inflect/inflect.pkl"
@@ -35,7 +36,6 @@ import "@syntax/ClassOrModuleNode.pkl"
 import "@syntax/DocCommentNode.pkl"
 import "@syntax/ModuleNode.pkl"
 import "@syntax/TypeNode.pkl"
-import "@uri/URI.pkl"
 
 local pcfRenderer = new PcfRenderer { useCustomStringDelimiters = true }
 local jsonRenderer = new JsonRenderer {}
@@ -112,7 +112,7 @@ local function validCRDJsonSchema(schema: JsonSchema) =
 converters: Mapping<List<String>, Module | Class | TypeAlias>
 
 /// The URI representing the root schema, used for the doc comment.
-baseUri: URI
+baseUri: net.Url
 
 /// The name of this module
 moduleName: String =

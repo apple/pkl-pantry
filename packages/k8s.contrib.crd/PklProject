@@ -22,7 +22,6 @@ dependencies {
   ["jsonschema"] = import("../org.json_schema/PklProject")
   ["jsonschema.contrib"] = import("../org.json_schema.contrib/PklProject")
   ["deepToTyped"] = import("../pkl.experimental.deepToTyped/PklProject")
-  ["uri"] = import("../pkl.experimental.uri/PklProject")
   ["syntax"] = import("../pkl.experimental.syntax/PklProject")
   ["inflect"] = import("../inflect/PklProject")
 
@@ -30,5 +29,5 @@ dependencies {
 }
 
 package {
-  version = "4.2.8"
+  version = "4.2.9"
 }

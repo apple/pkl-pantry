@@ -14,7 +14,7 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 /// Utility methods for parsing values into [JsonSchema].
-@ModuleInfo { minPklVersion = "0.25.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 module org.json_schema.Parser
 
 import "pkl:json"

@@ -40,14 +40,13 @@
 /// ## Converting custom resource definitions
 ///
 /// If you need to convert custom resource definitions, you will need to use the lower level Converter library.
-@ModuleInfo { minPklVersion = "0.31.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 module k8s.contrib.convert
 
 extends "pkl:Command"
 
+import "pkl:net"
 import "pkl:platform"
-
-import "@uri/URI.pkl"
 
 import "Converter.pkl"
 
@@ -81,9 +80,9 @@ local inputUri =
         else
           "\(pwd)/\(options.input)"
     )
-      "file://\(URI.encode(path))"
+      "file://\(path)"
 
-local converted = new Converter { input = read(inputUri) }.result
+local converted = new Converter { input = read(net.Url(inputUri).toString()) }.result
 
 output {
   when (options.`output-path` != null) {

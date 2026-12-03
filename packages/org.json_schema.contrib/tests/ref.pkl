@@ -17,8 +17,9 @@ module org.json_schema.contrib.tests.ref
 
 amends "pkl:test"
 
+import "pkl:net"
+
 import "@jsonschema/JsonSchema.pkl"
-import "@uri/URI.pkl"
 
 import "../ref.pkl"
 
@@ -54,31 +55,31 @@ facts {
     }
     stripRefOrig(
       ref.resolveRef(
-        new URI {},
+        new net.Url {},
         new JsonSchema { $ref = "#/definitions/bar"; $$baseSchema = schema }
       )
     ) == schema.definitions!!["bar"]
     stripRefOrig(
       ref.resolveRef(
-        new URI {},
+        new net.Url {},
         new JsonSchema { $ref = "#/definitions/bar/properties/baz"; $$baseSchema = schema }
       )
     ) == schema.definitions!!["bar"].properties!!["baz"]
     stripRefOrig(
       ref.resolveRef(
-        new URI {},
+        new net.Url {},
         new JsonSchema { $ref = "#/properties/foo"; $$baseSchema = schema }
       )
     ) == schema.properties!!["foo"]
     stripRefOrig(
       ref.resolveRef(
-        new URI {},
+        new net.Url {},
         new JsonSchema { $ref = "#/definitions/bar/bizzy"; $$baseSchema = schema }
       )
     ) == schema.definitions!!["bar"]._inline_!!["bizzy"]
     stripRefOrig(
       ref.resolveRef(
-        new URI {},
+        new net.Url {},
         new JsonSchema {
           description = "This is a bizzy"
           $ref = "#/definitions/bar/bizzy"

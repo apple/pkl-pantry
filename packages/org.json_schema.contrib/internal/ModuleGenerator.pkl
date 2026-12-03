@@ -14,9 +14,11 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 /// Support for generating classes.
-@ModuleInfo { minPklVersion = "0.25.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 @Unlisted
 module org.json_schema.contrib.internal.ModuleGenerator
+
+import "pkl:net"
 
 import "@inflect/inflect.pkl"
 import "@jsonschema/JsonSchema.pkl"
@@ -26,7 +28,6 @@ import "@syntax/DocCommentNode.pkl"
 import "@syntax/ModuleNode.pkl"
 import "@syntax/TypeAliasNode.pkl"
 import "@syntax/TypeNode.pkl"
-import "@uri/URI.pkl"
 
 import "../ref.pkl"
 import "Type.pkl"
@@ -44,7 +45,7 @@ local collatedRootSchema =
   if (rootSchema.allOf != null) TypesGenerator.collateAllOf(rootSchema) else rootSchema
 
 /// The URI representing the root schema, used to resolve `$ref` values.
-baseUri: URI
+baseUri: net.Url
 
 /// Existing type names that have been generated prior to generating this module.
 existingTypes: Type.TypeNames
