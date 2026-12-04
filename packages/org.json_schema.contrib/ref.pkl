@@ -17,9 +17,10 @@
 @Unlisted
 module org.json_schema.contrib.ref
 
+import "pkl:net"
+
 import "@jsonschema/JsonSchema.pkl"
 import "@jsonschema/Parser.pkl"
-import "@uri/URI.pkl"
 
 import "internal/utils.pkl"
 
@@ -28,13 +29,18 @@ local function parseJsonPointer(ref: String): List<String | Int> =
   ref
     .split("/")
     .map((str) -> str.replaceAll("~0", "~").replaceAll("~1", "/"))
-    .map((it) -> URI.percentDecode(it))
+    .map((it) -> net.decodeUrlComponent(it))
     .map((str) -> str.toIntOrNull() ?? str)
+
+local function basePath(url: net.Url) = (url) {
+  rawFragment = null
+  rawQuery = null
+}
 
 local function resolveRefImpl(
   cursor: Any,
   parts: List<String | Int>,
-  fullRef: URI
+  fullRef: net.Url
 ): JsonSchema.Schema? =
   if (cursor == null)
     let (_ = trace("WARN: failed to resolve $ref \(fullRef)"))
@@ -43,14 +49,14 @@ local function resolveRefImpl(
     let (result = cursor as JsonSchema.Schema)
       // if the resolved schema is still a reference, resolve it again.
       if (result is JsonSchema && result.$ref != null)
-        resolveRef(fullRef.basePath, result)
+        resolveRef(basePath(fullRef), result)
       else
         result
   else
     let (head = parts.first)
       if (head is Int)
         if (cursor is Listing)
-          resolveRefImpl(cursor[head], parts.drop(1), fullRef.basePath)
+          resolveRefImpl(cursor[head], parts.drop(1), basePath(fullRef))
         else
           let (
             _ =
@@ -83,11 +89,11 @@ local function resolveRefImpl(
         )
           null
 
-local function isSameDocument(origin: URI, ref: URI) =
-  let (resolvedUri = origin.resolveUri(ref))
+local function isSameDocument(origin: net.Url, ref: net.Url) =
+  let (resolvedUri = if (origin.isAbsolute) origin.resolve(ref) else ref)
     origin.scheme == resolvedUri.scheme
-      && origin.authority() == resolvedUri.authority()
-      && origin.path == resolvedUri.path
+      && origin.authority == resolvedUri.authority
+      && origin.rawPath == resolvedUri.rawPath
 
 /// Resolve a [schema] which contains a [JsonSchema.`$ref`] against the [rootSchema].
 ///
@@ -96,26 +102,26 @@ local function isSameDocument(origin: URI, ref: URI) =
 /// This is as forgiving as possible; if any of the parts fail, it simply returns null.
 ///
 /// The returned schema merges the resolved schema into [schema].
-function resolveRef(baseUri: URI, schema: JsonSchema): JsonSchema.Schema? =
+function resolveRef(baseUri: net.Url, schema: JsonSchema): JsonSchema.Schema? =
   let (ref = schema.$$refUri!!)
-  let (parts = parseJsonPointer(ref.fragment ?? ""))
+  let (parts = parseJsonPointer(ref.rawFragment ?? ""))
     if (isSameDocument(baseUri, ref))
       resolveRefImpl(schema.$$baseSchema, parts.drop(1), ref)
         .ifNonNull((it) -> (
           utils.mergeSchemas(
             (schema) { $ref = null },
-            List(it as JsonSchema.Schema)
+            List(it!!)
           )
         ) {
           // store the original content of the referent for subsequent typeNames lookup in generateTypeNode
-          _inline_ { ["__ref_orig__"] = it }
+          _inline_ { ["__ref_orig__"] = it!! }
         })
       // Otherwise, we need to figure out the correct relative path.
       // This is done by resolving [ref] against the base URI.
       // If the resolved URI is a different document, it is read and parsed first.
     else
-      let (resolvedUri = baseUri.resolveUri(ref))
-      let (jsonSchemaBlob = read?(resolvedUri.basePath.toString()))
+      let (resolvedUri = if (baseUri.isAbsolute) baseUri.resolve(ref) else ref)
+      let (jsonSchemaBlob = read?(basePath(resolvedUri).toString()))
         if (jsonSchemaBlob == null)
           let (_ = trace("WARN: Failed to read external URI \(resolvedUri)"))
             null

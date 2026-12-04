@@ -54,15 +54,15 @@
 ///
 /// To figure out which paths you need to override, try running with `-p logPaths`.
 ///
-@ModuleInfo { minPklVersion = "0.25.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 module k8s.contrib.crd.generate
 
+import "pkl:net"
 import "pkl:platform"
 import "pkl:semver"
 import "pkl:yaml"
 
 import "@deepToTyped/deepToTyped.pkl"
-import "@uri/URI.pkl"
 
 import "internal/ModuleGenerator.pkl"
 import "internal/SchemaGenerator.pkl"
@@ -111,10 +111,10 @@ local sourceUri =
         else
           "\(pwd)/\(source)"
     )
-      "file://\(URI.encode(path))"
+      "file://\(path)"
 
 /// The CRD's source contents, as computed from [source].
-sourceContents: String | Resource = read(URI.encode(sourceUri))
+sourceContents: String | Resource = read(net.Url(sourceUri).toString())
 
 /// Whether to log out every path we find in each CRD to aid in setting converters.
 ///
@@ -155,7 +155,7 @@ fixed modules: Listing<ModuleGenerator> = new {
         k8sImportPath = module.k8sImportPath
         crd = _crd
         version = _version
-        baseUri = URI.parse(sourceUri)!!
+        baseUri = net.Url(sourceUri)
         converters = module.converters?.getOrNull(crd.metadata.name) ?? new Mapping {}
         logPaths = module.logPaths ?? false
       }

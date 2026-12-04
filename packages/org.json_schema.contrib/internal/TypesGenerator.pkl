@@ -22,19 +22,19 @@
 module org.json_schema.contrib.internal.TypesGenerator
 
 import "pkl:math"
+import "pkl:net"
 
 import "@jsonschema/JsonSchema.pkl"
 import "@syntax/ExpressionNode.pkl"
 import "@syntax/operators.pkl"
 import "@syntax/TypeNode.pkl"
-import "@uri/URI.pkl"
 
 import "../ref.pkl"
 import "Type.pkl"
 import "utils.pkl"
 
 /// The base URI, used to resolve `$ref` values.
-baseUri: URI
+baseUri: net.Url
 
 enclosingModuleName: String
 

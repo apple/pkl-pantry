@@ -20,11 +20,10 @@ amends "../basePklProject.pkl"
 
 dependencies {
   ["jsonschema"] = import("../org.json_schema/PklProject")
-  ["uri"] = import("../pkl.experimental.uri/PklProject")
   ["syntax"] = import("../pkl.experimental.syntax/PklProject")
   ["inflect"] = import("../inflect/PklProject")
 }
 
 package {
-  version = "1.2.6"
+  version = "1.2.7"
 }

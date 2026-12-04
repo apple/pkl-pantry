@@ -18,8 +18,12 @@
 ///
 /// [URI]s may be constructed literally, or parsed from a string via [parse].
 @ModuleInfo { minPklVersion = "0.25.0" }
+@Deprecated {
+  message = "Use class Url from standard library module pkl:net (introduced in Pkl 0.33)"
+}
 module pkl.experimental.uri.URI
 
+// noinspection Deprecated
 import "URI.pkl"
 
 /// The scheme component.
@@ -67,6 +71,7 @@ query: UriString?
 /// The fragment component.
 fragment: String?
 
+// noinspection Deprecated
 /// The base path portion of this URI.
 ///
 /// This equivalent to the current URI without its query and fragment components.
@@ -102,6 +107,7 @@ local function removeDotSegments(input: String): String =
     + if (input.endsWith("/")) "/" else ""
 
 // <https://www.rfc-editor.org/rfc/rfc3986#section-5.2.3>
+// noinspection Deprecated
 local function mergePaths(base: URI, other: URI): String =
   if (other.hasAbsolutePath)
     other.path
@@ -114,6 +120,7 @@ local function mergePaths(base: URI, other: URI): String =
     )
       removeDotSegments(basePath + other.path)
 
+// noinspection Deprecated
 /// Resolves [other] as a URI reference to this URI.
 ///
 /// Follows the rules described in
@@ -151,6 +158,7 @@ function resolveUri(other: URI): URI =
       fragment = other.fragment
     }
 
+// noinspection Deprecated
 /// Resolves [other] as a URI string to this URI.
 function resolve(other: String): URI? =
   let (parsed = parse(other))
@@ -170,7 +178,7 @@ function toString(): String =
     when (fragment != null) { "#\(encode(fragment))" }
   }.join("")
 
-/// Tells if [str] is a valid URI string.
+/// Tells if `str` is a valid URI string.
 local const isUriString = (str: String) ->
   str.replaceAll(PERCENT_REGEX, "").codePoints.every((it) -> isUriSafe(it))
 
@@ -374,6 +382,7 @@ function parseAuthority(authority: String): Dynamic =
       port = groups.getOrNull(3)?.value?.toInt()
     }
 
+// noinspection Deprecated
 /// Parses the input string as a [URI].
 ///
 /// If the input is not valid, returns `null`.

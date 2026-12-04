@@ -54,23 +54,23 @@
 ///   -m . \
 ///   -p source="https://json.schemastore.org/github-action.json"
 /// ```
-@ModuleInfo { minPklVersion = "0.25.0" }
+@ModuleInfo { minPklVersion = "0.33.0" }
 module org.json_schema.contrib.generate
 
+import "pkl:net"
 import "pkl:platform"
 
 import "@jsonschema/JsonSchema.pkl"
 import "@jsonschema/Parser.pkl"
-import "@uri/URI.pkl"
 
 import "internal/ModulesGenerator.pkl"
 
 local sourceProperty = read("prop:source")
 local sourceUri =
   if (sourceProperty.startsWith(Regex(#"\w+:"#)))
-    sourceProperty // absolute URI
+    net.Url(sourceProperty) // absolute URI
   else if (sourceProperty.startsWith("/"))
-    "file://\(sourceProperty)" // absolute file path
+    net.Url("file://\(sourceProperty)") // absolute file path
   else // relative file path
     let (pwd = read("env:PWD"))
     let (
@@ -80,15 +80,15 @@ local sourceUri =
         else
           "\(pwd)/\(sourceProperty)"
     )
-      "file://\(URI.encode(path))"
+      net.Url("file://\(path)")
 
-local schema = read(URI.encode(sourceUri))
+local schema = read(sourceUri.toString())
 
 local parsedJsonSchema = Parser.parse(schema)
 
 local modulesGenerator = new ModulesGenerator {
   rootSchema = parsedJsonSchema as JsonSchema
-  baseUri = URI.parse(sourceUri)!!
+  baseUri = sourceUri
 }
 
 output {

@@ -15,9 +15,10 @@
 //===----------------------------------------------------------------------===//
 module org.json_schema.contrib.internal.ModulesGenerator
 
+import "pkl:net"
+
 import "@jsonschema/JsonSchema.pkl"
 import "@jsonschema/Parser.pkl"
-import "@uri/URI.pkl"
 
 import "ModuleGenerator.pkl"
 import "utils.pkl"
@@ -26,22 +27,29 @@ import "utils.pkl"
 rootSchema: JsonSchema
 
 /// The URI representing the root schema, used to resolve [JsonSchema.$ref] values.
-baseUri: URI
+baseUri: net.Url
 
-local isExternalSchema = (baseUri: URI) -> (schema: JsonSchema) ->
+local isExternalSchema = (baseUri: net.Url) -> (schema: JsonSchema) ->
   if (schema.$$refUri == null)
     false
   else
-    let (resolvedUri = baseUri.resolveUri(schema.$$refUri!!))
+    let (
+      resolvedUri = if (baseUri.isAbsolute) baseUri.resolve(schema.$$refUri!!) else schema.$$refUri
+    )
       baseUri.scheme != resolvedUri.scheme
-        || baseUri.authority() != resolvedUri.authority()
+        || baseUri.authority != resolvedUri.authority
         || baseUri.path != resolvedUri.path
 
-function gatherAllSchemas(schema: JsonSchema, baseUri: URI): List<Pair<JsonSchema, URI>> =
+function gatherAllSchemas(schema: JsonSchema, baseUri: net.Url): List<Pair<JsonSchema, net.Url>> =
   let (externalSchemas = utils.findMatchingSubschemas(schema, isExternalSchema.apply(baseUri)))
     externalSchemas.values
       .flatMap((it) ->
-        let (resolvedUri = baseUri.resolveUri(it.$$refUri!!).basePath)
+        let (
+          resolvedUri = (baseUri.resolve(it.$$refUri!!)) {
+            rawFragment = null
+            rawQuery = null
+          }
+        )
         let (jsonSchemaBlob = read?(resolvedUri.toString()))
           if (jsonSchemaBlob == null)
             let (_ = trace("WARN: Failed to read external URI \(resolvedUri)"))

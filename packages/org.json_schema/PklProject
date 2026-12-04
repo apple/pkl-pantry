@@ -19,10 +19,6 @@
 /// JSON Schema document.
 amends "../basePklProject.pkl"
 
-dependencies {
-  ["uri"] = import("../pkl.experimental.uri/PklProject")
-}
-
 package {
-  version = "1.1.1"
+  version = "2.0.0"
 }
