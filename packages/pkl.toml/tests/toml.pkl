@@ -27,4 +27,7 @@ examples {
   ["dates.pkl"] {
     import("../examples/dates.pkl").output.text
   }
+  ["edge-cases.pkl"] {
+    import("../examples/edge-cases.pkl").output.text
+  }
 }

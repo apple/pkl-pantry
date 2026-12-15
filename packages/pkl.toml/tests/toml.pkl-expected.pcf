@@ -104,4 +104,25 @@ examples {
     lt2 = 00:32:00.999999
     """
   }
+  ["edge-cases.pkl"] {
+    #"""
+    trailingNewline = """
+    first line
+    second line
+    """
+    trailingNewlines = """
+    first line
+    
+    
+    """
+    onlyNewline = """
+    
+    """
+    backslashes = """
+    back\\slash\\n
+    \\n"""
+    negativeInfinity = -inf
+    positiveInfinity = inf
+    """#
+  }
 }

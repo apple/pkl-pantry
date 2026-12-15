@@ -151,6 +151,8 @@ class Renderer extends ValueRenderer {
       "nan"
     else if (value == Infinity)
       "inf"
+    else if (value == -Infinity)
+      "-inf"
     else if (value is String)
       renderString(value)
     else if (value is Number | Boolean)
@@ -173,14 +175,21 @@ class Renderer extends ValueRenderer {
       throw("Not sure how to render value: \(value). Try defining a converter for this type.")
 
   /// Render a string making sure multi-line use the """ multi-line syntax for better readability.
+  ///
+  /// The string is escaped as a whole, and then its escaped newlines are turned back into raw ones.
+  /// Splitting the value by `\n` instead would drop trailing empty lines, and with them the trailing
+  /// newlines of the value.
   local function renderString(value: String) =
     if (value.contains("\n"))
       (
         "\"\"\"\n"
-          + value
-            .split("\n")
-            .map((line) -> jsonRenderer.renderValue(line).drop(1).dropLast(1))
-            .join("\n")
+          + jsonRenderer
+            .renderValue(value)
+            .drop(1)
+            .dropLast(1)
+            .replaceAllMapped(Regex(#"\\[\\n]"#), (match) ->
+              if (match.value == #"\n"#) "\n" else match.value
+            )
           + "\"\"\""
       )
     else
