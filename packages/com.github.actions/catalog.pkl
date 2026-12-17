@@ -16,6 +16,7 @@
 /// Index module of all actions within the `actions/` GitHub org.
 open module com.github.actions.catalog
 
+import "actions/attest/v4/Attest.pkl" as AttestV4
 import "actions/cache/restore/v4/CacheRestore.pkl" as CacheRestoreV4
 import "actions/cache/restore/v5/CacheRestore.pkl" as CacheRestoreV5
 import "actions/cache/save/v4/CacheSave.pkl" as CacheSaveV4
@@ -70,6 +71,9 @@ import "github/codeql-action/start-proxy/v4/CodeqlActionStartProxy.pkl" as Codeq
 import
   "github/codeql-action/upload-sarif/v4/CodeqlActionUploadSarif.pkl"
   as CodeqlActionUploadSarifV4
+
+/// Generate attestations for build artifacts
+`actions/attest@v4`: AttestV4
 
 /// Restore Cache artifacts like dependencies and build outputs to improve workflow execution time
 `actions/cache/restore@v4`: CacheRestoreV4
