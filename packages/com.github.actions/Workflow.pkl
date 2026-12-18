@@ -1059,6 +1059,14 @@ class Permissions {
   /// For more information, see
   /// [Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps?apiVersion=2022-11-28#repository-permissions-for-actions).
   statuses: Permission?
+
+  /// Work with artifact metadata.
+  ///
+  /// For example, `artifact-metadata = "write"` permits creating artifact storage records.
+  ///
+  /// For more information, see
+  /// [Permissions required for Artifact Metadata](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps?apiVersion=2022-11-28#repository-permissions-for-artifact-metadata).
+  `artifact-metadata`: Permission?
 }
 
 typealias Permission = "read" | "write" | "none"
