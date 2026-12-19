@@ -1,0 +1,658 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+/// Typed BIRD 3.4 configuration renderer.
+/// Filters are intentionally raw text in Config.rawBlocks. Everything else
+/// has a typed class or a structured generic protocol option tree.
+
+typealias Role = "customer"|"peer"|"rs_client"|"provider"
+typealias ChannelFamily =
+  "ipv4"|"ipv6"|"ipv4 sadr"|"ipv6 sadr"|"vpn4"|"vpn6"|"flow4"|"flow6"|"eth"|"mpls"
+typealias TableType =
+  "ipv4"|"ipv6"|"ipv4 sadr"|"ipv6 sadr"|"vpn4"|"vpn6"|"roa4"|"roa6"|"aspa"|"flow4"|"flow6"|"eth"|"mpls"
+typealias Switch = Boolean
+typealias Name = String(matches(Regex(#"^[a-zA-Z_][a-zA-Z0-9_]*$"#)))
+
+/// Structured escape hatch for protocol options that do not yet have a
+/// dedicated typed field. This is still structured data, not a raw block:
+/// key and value render as one statement, children render as a block.
+class Option {
+  key: String
+  value: String? = null
+  children: Listing<Option> = new {}
+  /// Set false for block headers such as `interface "eth0" { ... }`.
+  semicolon: Boolean = true
+}
+
+class GlobalOptions {
+  routerId: String? = null
+  hostname: String? = null
+  domain: String? = null
+  logSyslog: String? = null
+  logStderr: String? = null
+  logFile: String? = null
+  logFileClasses: String = "all"
+  debugProtocols: String? = null
+  debugChannels: String? = null
+  timeformatRoute: String? = null
+  timeformatProtocol: String? = null
+  timeformatBase: String? = null
+  timeformatLog: String? = null
+  listenBgpAddress: String? = null
+  listenBgpPort: Int(this > 0 && this <= 65535)? = null
+  mrtdumpFile: String? = null
+  watchdogWarningSeconds: Int(this > 0)? = null
+  watchdogTimeoutSeconds: Int(this > 0)? = null
+  cliSocket: String? = null
+  gracefulRestartWaitSeconds: Int(this >= 0)? = null
+  extraOptions: Listing<Option> = new {}
+}
+
+class TableDef {
+  type: TableType
+  name: Name
+  sorted: Boolean = false
+}
+
+class Constant {
+  name: Name
+  value: String
+}
+
+class Channel {
+  family: ChannelFamily = "ipv6"
+  table: Name? = null
+  igpTable: Name? = null
+  preference: Int? = null
+  importTable: Boolean? = null
+  exportTable: Boolean? = null
+  /// Filter names only. Filter bodies stay in rawBlocks.
+  importFilter: String? = null
+  exportFilter: String? = null
+  importNone: Boolean = false
+  exportNone: Boolean = false
+  importAll: Boolean = false
+  exportAll: Boolean = false
+  importLimit: Int(this >= 0)? = null
+  exportLimit: Int(this >= 0)? = null
+  receiveLimit: Int(this >= 0)? = null
+  importKeepFiltered: Boolean? = null
+  rpkiReload: Boolean? = null
+  nextHopSelf: Boolean? = null
+  nextHopKeep: Boolean? = null
+  extendedNextHop: Boolean? = null
+  gateway: "recursive"|"direct"? = null
+  checkLink: Boolean? = null
+  extraOptions: Listing<Option> = new {}
+
+}
+
+open class BgpCommon {
+  description: String? = null
+  localAsn: Int(this > 0 && this <= 4294967295)? = null
+  localAddress: String? = null
+  role: Role? = null
+  interface: String? = null
+  sourceAddress: String? = null
+  multihop: Int(this >= 0 && this <= 255) = 0
+  ttlSecurity: Boolean? = null
+  password: String? = null
+  passive: Boolean? = null
+  holdTime: Int(this >= 0)? = null
+  keepAliveTime: Int(this >= 0)? = null
+  connectRetryTime: Int(this >= 0)? = null
+  startupHoldTime: Int(this >= 0)? = null
+  errorHoldTime: Int(this >= 0)? = null
+  errorForgetTime: Int(this >= 0)? = null
+  disableAfterError: Boolean? = null
+  gracefulRestart: Boolean? = null
+  gracefulRestartTime: Int(this >= 0)? = null
+  longLivedGracefulRestart: Boolean? = null
+  routeRefresh: Boolean? = null
+  advertiseHostname: Boolean? = null
+  hostname: String? = null
+  domain: String? = null
+  capabilities: Boolean? = null
+  enforceFirstAs: Boolean? = null
+  allowLocalAs: Int(this >= 0)? = null
+  localAs: Int(this > 0 && this <= 4294967295)? = null
+  pathMetric: Boolean? = null
+  medMetric: Boolean? = null
+  deterministicMed: Boolean? = null
+  igpMetric: Boolean? = null
+  nextHopSelf: Boolean? = null
+  nextHopKeep: Boolean? = null
+  missingLladdr: "drop"|"ignore"|"self"? = null
+  gateway: "recursive"|"direct"? = null
+  bfd: Boolean? = null
+  checkLink: Boolean? = null
+  strictBind: Boolean? = null
+  vrf: String? = null
+  mpls: Boolean? = null
+  extendedMessages: Boolean? = null
+  interpretCommunities: Boolean? = null
+  largeCommunities: Boolean? = null
+  extendedCommunities: Boolean? = null
+  addPaths: Boolean|"tx"|"rx"|"both"? = null
+  routeLimit: Int(this >= 0)? = null
+  channels: Listing<Channel> = new {}
+  /// Convenience channel used when channels is empty.
+  importFilter: String = "rpki_checked"
+  exportFilter: String = "export_own"
+  importTable: Boolean = true
+  exportTable: Boolean = true
+  extraOptions: Listing<Option> = new {}
+
+}
+
+class BgpTemplate extends BgpCommon {
+  name: Name
+  fromTemplate: Name? = null
+}
+
+class BgpSession extends BgpCommon {
+  name: Name
+  asn: Int(this > 0 && this <= 4294967295)
+  neighbor: String
+  template: Name? = null
+}
+
+class Rpki {
+  name: Name = "rpki1"
+  remote: String = "127.0.0.1"
+  port: Int(this > 0 && this <= 65535) = 3323
+  localAddress: String? = null
+  roa4Table: Name? = null
+  roa6Table: Name? = "rpki_roa6"
+  aspaTable: Name? = "rpki_aspa"
+  minVersion: Int(this >= 0 && this <= 2) = 2
+  maxVersion: Int(this >= 0 && this <= 2)? = null
+  retryKeep: Int(this > 0) = 60
+  refreshKeep: Int(this > 0) = 600
+  expireKeep: Int(this > 0)? = null
+  ignoreMaxLength: Boolean? = null
+  transport: "tcp"|"ssh" = "tcp"
+  tcpAuthentication: "none"|"md5"? = null
+  tcpPassword: String? = null
+  sshBirdPrivateKey: String? = null
+  sshRemotePublicKey: String? = null
+  sshUser: String? = null
+  extraOptions: Listing<Option> = new {}
+
+}
+
+class Bmp {
+  name: Name = "bmp1"
+  stationAddress: String
+  stationPort: Int(this > 0 && this <= 65535) = 5000
+  stationName: String? = null
+  stationDescription: String? = null
+  monitoring: Listing<String> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class BfdInterface {
+  pattern: String
+  intervalMs: Int(this > 0)? = null
+  rxIntervalMs: Int(this > 0)? = null
+  txIntervalMs: Int(this > 0)? = null
+  idleTxIntervalMs: Int(this > 0)? = null
+  multiplier: Int(this > 0)? = null
+  password: String? = null
+  authentication: String? = null
+  extraOptions: Listing<Option> = new {}
+}
+
+class Bfd {
+  name: Name = "bfd1"
+  interfaces: Listing<BfdInterface> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class Kernel {
+  name: Name = "kernel1"
+  kernelTable: Int(this >= 0)? = null
+  learn: Boolean? = null
+  persist: Boolean? = null
+  scanTime: Int(this > 0)? = null
+  gracefulRestart: Boolean? = null
+  deviceRoutes: Boolean? = null
+  mergePaths: Boolean? = null
+  channels: Listing<Channel> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class Device {
+  name: Name = "device1"
+  scanTime: Int(this > 0)? = null
+  primary: String? = null
+  interfacePatterns: Listing<String> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class Direct {
+  name: Name = "direct1"
+  interfacePatterns: Listing<String> = new {}
+  checkLink: Boolean? = null
+  channels: Listing<Channel> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class StaticRoute {
+  prefix: String
+  via: String? = null
+  dev: String? = null
+  blackhole: Boolean = false
+  unreachable: Boolean = false
+  prohibit: Boolean = false
+  recursive: String? = null
+  preference: Int? = null
+  extraOptions: Listing<Option> = new {}
+
+}
+
+class Static {
+  name: Name = "static_origin"
+  channels: Listing<Channel> = new {}
+  routes: Listing<StaticRoute> = new {}
+  extraOptions: Listing<Option> = new {}
+}
+
+class Pipe {
+  name: Name
+  table: Name
+  peerTable: Name
+  importFilter: String? = null
+  exportFilter: String? = null
+  extraOptions: Listing<Option> = new {}
+}
+
+/// OSPF, Babel, RIP, RadV, L3VPN, MPLS, Aggregator, and future protocols.
+/// Use Option trees for their nested interface, area, and channel blocks.
+class GenericProtocol {
+  kind: String(matches(Regex(#"^[a-z][a-z0-9 ]*$"#)))
+  name: Name? = null
+  template: Name? = null
+  description: String? = null
+  channels: Listing<Channel> = new {}
+  options: Listing<Option> = new {}
+}
+
+class Config {
+  localAsn: Int(this > 0 && this <= 4294967295)
+  routerId: String? = null
+  global: GlobalOptions = new {}
+  includes: Listing<String> = new {}
+  constants: Listing<Constant> = new {}
+  tables: Listing<TableDef> = new {}
+  templates: Listing<BgpTemplate> = new {}
+  sessions: Listing<BgpSession> = new {}
+  rpki: Rpki? = null
+  rpkis: Listing<Rpki> = new {}
+  bmps: Listing<Bmp> = new {}
+  bfds: Listing<Bfd> = new {}
+  kernels: Listing<Kernel> = new {}
+  devices: Listing<Device> = new {}
+  directs: Listing<Direct> = new {}
+  statics: Listing<Static> = new {}
+  pipes: Listing<Pipe> = new {}
+  genericProtocols: Listing<GenericProtocol> = new {}
+
+  /// Backward-compatible convenience protocols from the PoC.
+  kernel: Boolean = true
+  device: Boolean = true
+  directIpv6: Boolean = true
+  staticRoutes: Listing<StaticRoute> = new {}
+
+  /// Filters and any syntax not yet typed. This is the only raw escape hatch.
+  rawBlocks: Listing<String> = new {}
+
+}
+
+local function countChar(line: String, ch: String): Int =
+  line.chars.filter((c) -> c == ch).length
+
+local function renderRawLines(lines: List<String>, index: Int, depth: Int, acc: String): String =
+  if (index >= lines.length) acc
+  else
+    let (trimmed = lines[index].trim())
+    let (effectiveDepth = if (trimmed.startsWith("}") || trimmed.startsWith("]")) if (depth > 0) depth - 1 else 0 else depth)
+    let (delta = countChar(trimmed, "{") + countChar(trimmed, "[") - countChar(trimmed, "}") - countChar(trimmed, "]"))
+    let (nextDepth = if (depth + delta > 0) depth + delta else 0)
+    let (rendered = if (trimmed == "") "" else "    ".repeat(effectiveDepth) + trimmed)
+      renderRawLines(lines, index + 1, nextDepth, acc + rendered + "\n")
+
+local function normalizeRawBlock(block: String): String =
+  renderRawLines(block.replaceAll("\t", "    ").split("\n"), 0, 0, "").trim() + "\n"
+
+local function lineIf(condition: Boolean, line: String): String =
+  if (condition) line + "\n" else ""
+
+local function optBool(name: String, value: Boolean?): String =
+  if (value == null) "" else "    \(name) \(if (value) "on" else "off");\n"
+
+local function optInt(name: String, value: Int?): String =
+  if (value == null) "" else "    \(name) \(value);\n"
+
+local function optStr(name: String, value: String?): String =
+  if (value == null) "" else "    \(name) \(value);\n"
+
+local function optQuoted(name: String, value: String?): String =
+  if (value == null) "" else "    \(name) \"\(value)\";\n"
+
+local function renderOption(o: Option, indent: String): String =
+  if (!o.children.isEmpty)
+    "\(indent)\(o.key)\(if (o.value != null) " \(o.value)" else "") {\n"
+      + o.children.toList().map((c) -> renderOption(c, indent + "    ")).join("")
+      + "\(indent)}\(if (o.semicolon) ";" else "")\n"
+  else
+    "\(indent)\(o.key)\(if (o.value != null) " \(o.value)" else "")\(if (o.semicolon) ";" else "")\n"
+
+local function renderOptions(options: Listing<Option>, indent: String): String =
+  options.toList().map((o) -> renderOption(o, indent)).join("")
+
+local function renderChannel(ch: Channel): String =
+  let (body =
+    lineIf(ch.table != null, "        table \(ch.table);")
+    + lineIf(ch.igpTable != null, "        igp table \(ch.igpTable);")
+    + lineIf(ch.preference != null, "        preference \(ch.preference);")
+    + lineIf(ch.importTable == true, "        import table;")
+    + lineIf(ch.exportTable == true, "        export table;")
+    + lineIf(ch.importNone, "        import none;")
+    + lineIf(ch.exportNone, "        export none;")
+    + lineIf(ch.importAll, "        import all;")
+    + lineIf(ch.exportAll, "        export all;")
+    + lineIf(ch.importFilter != null, "        import filter \(ch.importFilter);")
+    + lineIf(ch.exportFilter != null, "        export filter \(ch.exportFilter);")
+    + lineIf(ch.importLimit != null, "        import limit \(ch.importLimit);")
+    + lineIf(ch.exportLimit != null, "        export limit \(ch.exportLimit);")
+    + lineIf(ch.receiveLimit != null, "        receive limit \(ch.receiveLimit);")
+    + lineIf(ch.importKeepFiltered != null,
+        "        import keep filtered \(if (ch.importKeepFiltered == true) "on" else "off");")
+    + lineIf(ch.rpkiReload != null,
+        "        rpki reload \(if (ch.rpkiReload == true) "on" else "off");")
+    + lineIf(ch.nextHopSelf != null,
+        "        next hop self \(if (ch.nextHopSelf == true) "on" else "off");")
+    + lineIf(ch.nextHopKeep != null,
+        "        next hop keep \(if (ch.nextHopKeep == true) "on" else "off");")
+    + lineIf(ch.extendedNextHop != null,
+        "        extended next hop \(if (ch.extendedNextHop == true) "on" else "off");")
+    + lineIf(ch.gateway != null, "        gateway \(ch.gateway);")
+    + lineIf(ch.checkLink != null,
+        "        check link \(if (ch.checkLink == true) "on" else "off");")
+    + renderOptions(ch.extraOptions, "        "))
+    if (body == "") "    \(ch.family);\n"
+    else "    \(ch.family) {\n" + body + "    };\n"
+
+local function renderChannels(channels: Listing<Channel>): String =
+  channels.toList().map((ch) -> renderChannel(ch)).join("")
+
+local function renderBgpCommon(c: Config, s: BgpCommon): String =
+  optQuoted("description", s.description)
+    + "    local \(if (s.localAddress != null) "\(s.localAddress) " else "")as \(if (s.localAsn != null) s.localAsn else c.localAsn);\n"
+    + lineIf(s.role != null, "    local role \(s.role);")
+    + optQuoted("interface", s.interface)
+    + optStr("source address", s.sourceAddress)
+    + lineIf(s.multihop > 0, "    multihop \(s.multihop);")
+    + optBool("ttl security", s.ttlSecurity)
+    + optQuoted("password", s.password)
+    + optBool("passive", s.passive)
+    + optInt("hold time", s.holdTime)
+    + optInt("keepalive time", s.keepAliveTime)
+    + optInt("connect retry time", s.connectRetryTime)
+    + optInt("startup hold time", s.startupHoldTime)
+    + optInt("error hold time", s.errorHoldTime)
+    + optInt("error forget time", s.errorForgetTime)
+    + optBool("disable after error", s.disableAfterError)
+    + lineIf(s.gracefulRestart == true, "    graceful restart;")
+    + optInt("graceful restart time", s.gracefulRestartTime)
+    + optBool("long lived graceful restart", s.longLivedGracefulRestart)
+    + optBool("route refresh", s.routeRefresh)
+    + optBool("advertise hostname", s.advertiseHostname)
+    + optQuoted("hostname", s.hostname)
+    + optQuoted("domain", s.domain)
+    + optBool("capabilities", s.capabilities)
+    + optBool("enforce first as", s.enforceFirstAs)
+    + optInt("allow local as", s.allowLocalAs)
+    + optInt("local as", s.localAs)
+    + optBool("path metric", s.pathMetric)
+    + optBool("med metric", s.medMetric)
+    + optBool("deterministic med", s.deterministicMed)
+    + optBool("igp metric", s.igpMetric)
+    + optBool("next hop self", s.nextHopSelf)
+    + optBool("next hop keep", s.nextHopKeep)
+    + optStr("missing lladdr", s.missingLladdr)
+    + optStr("gateway", s.gateway)
+    + lineIf(s.bfd == true, "    bfd;")
+    + optBool("check link", s.checkLink)
+    + optBool("strict bind", s.strictBind)
+    + optQuoted("vrf", s.vrf)
+    + optBool("mpls", s.mpls)
+    + optBool("extended messages", s.extendedMessages)
+    + optBool("interpret communities", s.interpretCommunities)
+    + optBool("large communities", s.largeCommunities)
+    + optBool("extended communities", s.extendedCommunities)
+    + lineIf(s.addPaths != null,
+        "    add paths \(if (s.addPaths == true) "on" else if (s.addPaths == false) "off" else s.addPaths);")
+    + optInt("route limit", s.routeLimit)
+    + renderOptions(s.extraOptions, "    ")
+    + renderChannels(
+        if (!s.channels.isEmpty) s.channels else new Listing<Channel> {
+          new {
+            importTable = s.importTable
+            exportTable = s.exportTable
+            importFilter = s.importFilter
+            exportFilter = s.exportFilter
+          }
+        }
+      )
+
+local function renderTemplate(c: Config, t: BgpTemplate): String =
+  let (_valid = if (t.interface != null && t.multihop > 0) throw("BGP template \(t.name): interface and multihop cannot both be set") else true)
+    "template bgp \(t.name)\(if (t.fromTemplate != null) " from \(t.fromTemplate)" else "") {\n"
+      + renderBgpCommon(c, t)
+      + "}\n"
+
+local function renderSession(c: Config, s: BgpSession): String =
+  let (_valid = if (s.interface != null && s.multihop > 0) throw("BGP session \(s.name): interface and multihop cannot both be set") else true)
+    "protocol bgp \(s.name)\(if (s.template != null) " from \(s.template)" else "") {\n"
+      + renderBgpCommon(c, s)
+      + "    neighbor \(s.neighbor) as \(s.asn);\n"
+      + "}\n"
+
+local function renderGlobal(c: Config): String =
+  let (g = c.global)
+    lineIf(c.routerId != null || g.routerId != null,
+        "router id \(if (g.routerId != null) g.routerId else c.routerId);")
+      + lineIf(g.hostname != null, "hostname \"\(g.hostname)\";")
+      + lineIf(g.domain != null, "domain \"\(g.domain)\";")
+      + lineIf(g.logSyslog != null, "log syslog \(g.logSyslog);")
+      + lineIf(g.logStderr != null, "log stderr \(g.logStderr);")
+      + lineIf(g.logFile != null, "log \"\(g.logFile)\" \(g.logFileClasses);")
+      + lineIf(g.debugProtocols != null, "debug protocols \(g.debugProtocols);")
+      + lineIf(g.debugChannels != null, "debug channels \(g.debugChannels);")
+      + lineIf(g.timeformatRoute != null, "timeformat route \(g.timeformatRoute);")
+      + lineIf(g.timeformatProtocol != null, "timeformat protocol \(g.timeformatProtocol);")
+      + lineIf(g.timeformatBase != null, "timeformat base \(g.timeformatBase);")
+      + lineIf(g.timeformatLog != null, "timeformat log \(g.timeformatLog);")
+      + lineIf(g.listenBgpAddress != null,
+          "listen bgp address \(g.listenBgpAddress)\(if (g.listenBgpPort != null) " port \(g.listenBgpPort)" else "");")
+      + lineIf(g.mrtdumpFile != null, "mrtdump \"\(g.mrtdumpFile)\";")
+      + lineIf(g.watchdogWarningSeconds != null, "watchdog warning \(g.watchdogWarningSeconds) s;")
+      + lineIf(g.watchdogTimeoutSeconds != null, "watchdog timeout \(g.watchdogTimeoutSeconds) s;")
+      + lineIf(g.cliSocket != null, "cli socket \"\(g.cliSocket)\";")
+      + lineIf(g.gracefulRestartWaitSeconds != null,
+          "graceful restart wait \(g.gracefulRestartWaitSeconds);")
+      + renderOptions(g.extraOptions, "")
+
+local function renderRpki(r: Rpki): String =
+  let (_valid = if (r.aspaTable != null && r.minVersion != 2) throw("RPKI \(r.name): ASPA requires RTR min version 2") else if (r.maxVersion != null && r.maxVersion < r.minVersion) throw("RPKI \(r.name): maxVersion must be >= minVersion") else true)
+  lineIf(r.roa4Table != null, "roa4 table \(r.roa4Table);")
+    + lineIf(r.roa6Table != null, "roa6 table \(r.roa6Table);")
+    + lineIf(r.aspaTable != null, "aspa table \(r.aspaTable);")
+    + "\nprotocol rpki \(r.name) {\n"
+    + lineIf(r.roa4Table != null, "    roa4 { table \(r.roa4Table); };")
+    + lineIf(r.roa6Table != null, "    roa6 { table \(r.roa6Table); };")
+    + lineIf(r.aspaTable != null, "    aspa { table \(r.aspaTable); };")
+    + "    remote \(r.remote) port \(r.port);\n"
+    + optStr("local address", r.localAddress)
+    + "    min version \(r.minVersion);\n"
+    + optInt("max version", r.maxVersion)
+    + "    retry keep \(r.retryKeep);\n"
+    + "    refresh keep \(r.refreshKeep);\n"
+    + lineIf(r.expireKeep != null, "    expire keep \(r.expireKeep);")
+    + optBool("ignore max length", r.ignoreMaxLength)
+    + lineIf(r.transport == "tcp" && r.tcpAuthentication != null,
+        "    transport tcp {\n        authentication \(r.tcpAuthentication);"
+          + "\(if (r.tcpPassword != null) "\n        password \"\(r.tcpPassword)\";" else "")\n    };")
+    + lineIf(r.transport == "ssh",
+        "    transport ssh {\n"
+          + "\(if (r.sshBirdPrivateKey != null) "        bird private key \"\(r.sshBirdPrivateKey)\";\n" else "")"
+          + "\(if (r.sshRemotePublicKey != null) "        remote public key \"\(r.sshRemotePublicKey)\";\n" else "")"
+          + "\(if (r.sshUser != null) "        user \"\(r.sshUser)\";\n" else "")"
+          + "    };")
+    + renderOptions(r.extraOptions, "    ")
+    + "}\n"
+
+local function renderBmp(b: Bmp): String =
+  "protocol bmp \(b.name) {\n"
+    + "    station address ip \(b.stationAddress) port \(b.stationPort);\n"
+    + optQuoted("system name", b.stationName)
+    + optQuoted("system description", b.stationDescription)
+    + b.monitoring.toList().map((m) -> "    monitoring rib in \(m) on;\n").join("")
+    + renderOptions(b.extraOptions, "    ")
+    + "}\n"
+
+local function renderBfd(b: Bfd): String =
+  "protocol bfd \(b.name) {\n"
+    + b.interfaces.toList().map((i) ->
+        "    interface \"\(i.pattern)\" {\n"
+          + lineIf(i.intervalMs != null, "        interval \(i.intervalMs) ms;")
+          + lineIf(i.rxIntervalMs != null, "        min rx interval \(i.rxIntervalMs) ms;")
+          + lineIf(i.txIntervalMs != null, "        min tx interval \(i.txIntervalMs) ms;")
+          + lineIf(i.idleTxIntervalMs != null, "        idle min tx interval \(i.idleTxIntervalMs) ms;")
+          + lineIf(i.multiplier != null, "        multiplier \(i.multiplier);")
+          + lineIf(i.authentication != null, "        authentication \(i.authentication);")
+          + lineIf(i.password != null, "        password \"\(i.password)\";")
+          + renderOptions(i.extraOptions, "        ")
+          + "    };\n"
+      ).join("")
+    + renderOptions(b.extraOptions, "    ")
+    + "}\n"
+
+local function renderKernel(k: Kernel): String =
+  "protocol kernel \(k.name) {\n"
+    + optInt("kernel table", k.kernelTable)
+    + optBool("learn", k.learn)
+    + optBool("persist", k.persist)
+    + optInt("scan time", k.scanTime)
+    + lineIf(k.gracefulRestart == true, "    graceful restart;")
+    + optBool("device routes", k.deviceRoutes)
+    + optBool("merge paths", k.mergePaths)
+    + renderOptions(k.extraOptions, "    ")
+    + renderChannels(
+        if (!k.channels.isEmpty) k.channels else new Listing<Channel> {
+          new { importNone = true; exportAll = true }
+        }
+      )
+    + "}\n"
+
+local function renderDevice(d: Device): String =
+  "protocol device \(d.name) {\n"
+    + optInt("scan time", d.scanTime)
+    + optQuoted("primary", d.primary)
+    + d.interfacePatterns.toList().map((p) -> "    interface \"\(p)\";\n").join("")
+    + renderOptions(d.extraOptions, "    ")
+    + "}\n"
+
+local function renderDirect(d: Direct): String =
+  "protocol direct \(d.name) {\n"
+    + d.interfacePatterns.toList().map((p) -> "    interface \"\(p)\";\n").join("")
+    + optBool("check link", d.checkLink)
+    + renderOptions(d.extraOptions, "    ")
+    + renderChannels(
+        if (!d.channels.isEmpty) d.channels else new Listing<Channel> { new {} }
+      )
+    + "}\n"
+
+local function renderStaticRoute(r: StaticRoute): String =
+  "    route \(r.prefix)"
+    + "\(if (r.via != null) " via \(r.via)" else "")"
+    + "\(if (r.dev != null) " dev \"\(r.dev)\"" else "")"
+    + "\(if (r.blackhole) " blackhole" else "")"
+    + "\(if (r.unreachable) " unreachable" else "")"
+    + "\(if (r.prohibit) " prohibit" else "")"
+    + "\(if (r.recursive != null) " recursive \(r.recursive)" else "")"
+    + "\(if (r.preference != null) " { preference \(r.preference); }" else "")"
+    + ";\n"
+    + renderOptions(r.extraOptions, "    ")
+
+local function renderStatic(s: Static): String =
+  "protocol static \(s.name) {\n"
+    + renderChannels(
+        if (!s.channels.isEmpty) s.channels else new Listing<Channel> { new {} }
+      )
+    + s.routes.toList().map((r) -> renderStaticRoute(r)).join("")
+    + renderOptions(s.extraOptions, "    ")
+    + "}\n"
+
+local function renderPipe(p: Pipe): String =
+  "protocol pipe \(p.name) {\n"
+    + "    table \(p.table);\n"
+    + "    peer table \(p.peerTable);\n"
+    + lineIf(p.importFilter != null, "    import filter \(p.importFilter);")
+    + lineIf(p.exportFilter != null, "    export filter \(p.exportFilter);")
+    + renderOptions(p.extraOptions, "    ")
+    + "}\n"
+
+local function renderGeneric(p: GenericProtocol): String =
+  "protocol \(p.kind)\(if (p.name != null) " \(p.name)" else "")"
+    + "\(if (p.template != null) " from \(p.template)" else "") {\n"
+    + optQuoted("description", p.description)
+    + renderOptions(p.options, "    ")
+    + renderChannels(p.channels)
+    + "}\n"
+
+function render(c: Config): String =
+  let (_valid = if (c.sessions.toList().map((s) -> s.name).toSet().length != c.sessions.length) throw("BGP session names must be unique") else if (c.templates.toList().map((t) -> t.name).toSet().length != c.templates.length) throw("BGP template names must be unique") else true)
+  let (allRpkis = c.rpkis.toList() + if (c.rpki != null) List(c.rpki) else List())
+  let (parts = new Listing<String> {
+    "# Generated by pkl-bird. Do not edit by hand.\n"
+    renderGlobal(c)
+    ...c.includes.toList().map((i) -> "include \"\(i)\";\n")
+    ...c.constants.toList().map((k) -> "define \(k.name) = \(k.value);\n")
+    ...c.tables.toList().map((t) ->
+      "\(t.type) table \(t.name)\(if (t.sorted) " sorted" else "");\n")
+    if (c.device && c.devices.isEmpty) "protocol device {\n}\n" else ""
+    ...c.devices.toList().map((d) -> renderDevice(d))
+    if (c.directIpv6 && c.directs.isEmpty)
+      "protocol direct {\n    ipv6;\n}\n" else ""
+    ...c.directs.toList().map((d) -> renderDirect(d))
+    if (c.kernel && c.kernels.isEmpty)
+      renderKernel(new Kernel {}) else ""
+    ...c.kernels.toList().map((k) -> renderKernel(k))
+    if (!c.staticRoutes.isEmpty)
+      renderStatic(new Static { routes = c.staticRoutes }) else ""
+    ...c.statics.toList().map((s) -> renderStatic(s))
+    ...allRpkis.map((r) -> renderRpki(r))
+    ...c.rawBlocks.toList().map((b) -> normalizeRawBlock(b))
+    ...c.bfds.toList().map((b) -> renderBfd(b))
+    ...c.bmps.toList().map((b) -> renderBmp(b))
+    ...c.pipes.toList().map((p) -> renderPipe(p))
+    ...c.genericProtocols.toList().map((p) -> renderGeneric(p))
+    ...c.templates.toList().map((t) -> renderTemplate(c, t))
+    ...c.sessions.toList().map((s) -> renderSession(c, s))
+  })
+    parts.toList().filter((p) -> p != "").join("\n")
