@@ -1,0 +1,251 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+import "../Bird.pkl" as Bird
+
+local config = new Bird.Config {
+  localAsn = 65000
+  kernel = false
+  device = false
+  directIpv6 = false
+
+  global {
+    routerId = "192.0.2.1"
+    hostname = "router1"
+    logSyslog = "all"
+    timeformatRoute = "iso long"
+  }
+
+  tables {
+    new { type = "ipv6"; name = "peer_table" }
+  }
+
+  constants {
+    new { name = "OWN_PREFIX"; value = "2001:db8:1::/48" }
+  }
+
+  devices {
+    new { scanTime = 10 }
+  }
+
+  directs {
+    new {
+      channels {
+        new { family = "ipv6" }
+      }
+    }
+  }
+
+  kernels {
+    new {
+      channels {
+        new { family = "ipv6"; importNone = true; exportAll = true }
+      }
+    }
+  }
+
+  statics {
+    new {
+      routes {
+        new { prefix = "2001:db8:1::/48"; blackhole = true }
+      }
+    }
+  }
+
+  rpkis {
+    new {}
+  }
+
+  bfds {
+    new {
+      interfaces {
+        new { pattern = "eth*"; intervalMs = 1500; multiplier = 5 }
+      }
+    }
+  }
+
+  bmps {
+    new {
+      stationAddress = "2001:db8:ffff::2"
+      stationPort = 5000
+      stationName = "router1"
+      monitoring { "pre_policy"; "post_policy" }
+    }
+  }
+
+  pipes {
+    new {
+      name = "peer_pipe"
+      table = "master6"
+      peerTable = "peer_table"
+      importFilter = "rpki_checked"
+      exportFilter = "export_own"
+    }
+  }
+
+  genericProtocols {
+    new {
+      kind = "ospf v3"
+      name = "ospf1"
+      channels {
+        new { family = "ipv6"; importAll = true; exportAll = true }
+      }
+      options {
+        new {
+          key = "area"
+          value = "0"
+          children {
+            new {
+              key = "interface"
+              value = "\"eth0\""
+              children {
+                new { key = "cost"; value = "10" }
+                new { key = "hello"; value = "5" }
+              }
+            }
+          }
+        }
+      }
+    }
+    new {
+      kind = "babel"
+      name = "babel1"
+      channels {
+        new { family = "ipv6"; importAll = true; exportAll = true }
+      }
+      options {
+        new {
+          key = "interface"
+          value = "\"eth0\""
+          children {
+            new { key = "type"; value = "wired" }
+            new { key = "rxcost"; value = "32" }
+          }
+        }
+      }
+    }
+    new {
+      kind = "rip ng"
+      name = "rip1"
+      channels {
+        new { family = "ipv6"; importAll = true; exportAll = true }
+      }
+      options {
+        new {
+          key = "interface"
+          value = "\"eth0\""
+          children {
+            new { key = "mode"; value = "multicast" }
+          }
+        }
+      }
+    }
+    new {
+      kind = "radv"
+      name = "radv1"
+      options {
+        new {
+          key = "interface"
+          value = "\"eth0\""
+          children {
+            new { key = "max ra interval"; value = "30" }
+          }
+        }
+      }
+    }
+  }
+
+  rawBlocks {
+    """
+    filter export_own {
+        if net = OWN_PREFIX then accept;
+        reject;
+    }
+    """
+    """
+    filter rpki_checked {
+        if roa_check(rpki_roa6, net, bgp_path.last) = ROA_INVALID then reject;
+        if aspa_check_upstream(rpki_aspa) = ASPA_INVALID then {
+            bgp_large_community.add((65000, 900, 1));
+        }
+        accept;
+    }
+    """
+    """
+    filter import_transit {
+        if roa_check(rpki_roa6, net, bgp_path.last) = ROA_INVALID then reject;
+        if aspa_check(rpki_aspa, bgp_path.prepend(65000), false) = ASPA_INVALID then {
+            bgp_large_community.add((65000, 900, 2));
+        }
+        accept;
+    }
+    """
+  }
+
+  templates {
+    new {
+      name = "ixp_rs"
+      role = "rs_client"
+      gracefulRestart = true
+      channels {
+        new {
+          family = "ipv6"
+          importTable = true
+          exportTable = true
+          importFilter = "rpki_checked"
+          exportFilter = "export_own"
+        }
+      }
+    }
+  }
+
+  sessions {
+    new {
+      name = "transit1"
+      description = "Example transit"
+      asn = 65001
+      neighbor = "2001:db8:10::1"
+      role = "customer"
+      interface = "eth0"
+      sourceAddress = "2001:db8:10::2"
+      gracefulRestart = true
+      importFilter = "import_transit"
+    }
+    new {
+      name = "ixp_rs1"
+      template = "ixp_rs"
+      description = "Example IXP route server"
+      asn = 65002
+      neighbor = "2001:db8:20::1"
+      role = "rs_client"
+      interface = "ixp0"
+      sourceAddress = "2001:db8:20::2"
+      gracefulRestart = true
+    }
+    new {
+      name = "peer1"
+      asn = 65003
+      neighbor = "2001:db8:20::3"
+      role = "peer"
+      interface = "ixp0"
+      sourceAddress = "2001:db8:20::2"
+      gracefulRestart = true
+    }
+  }
+}
+
+output {
+  text = Bird.render(config)
+}
