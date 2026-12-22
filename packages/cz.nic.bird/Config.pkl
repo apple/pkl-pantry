@@ -1,0 +1,1426 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+/// Typed BIRD 3.4 configuration.
+///
+/// Amend this module to describe a BIRD configuration. The rendered
+/// `bird.conf` text is available as `output.text`.
+///
+/// Filters are intentionally raw text in [rawBlocks]. Everything else has a
+/// typed class or a structured generic protocol option tree.
+///
+/// Global options such as [routerId] and [hostname] live at the top level
+/// of this module, matching BIRD's own configuration layout. Property
+/// documentation follows the BIRD User's Guide; section references point
+/// to the upstream description of each option.
+@ModuleInfo { minPklVersion = "0.33.0" }
+module cz.nic.bird.Config
+
+import "pkl:reflect"
+
+/// Declares how a property renders as a BIRD statement.
+///
+/// Properties without this annotation are structural: they contribute to a
+/// block header, a composite statement, or another property's rendering.
+/// Composite [render] functions return unindented statement text; the
+/// renderer prepends the current indent to every line.
+local class Statement extends Annotation {
+  /// Statement keyword. Required unless [render] or [kind] is set.
+  keyword: String?
+  /// Render the value as a quoted, escaped string.
+  quoted: Boolean = false
+  /// Render only `keyword;`, and only when the value is `true`. For
+  /// action statements such as `import all` that have no `off` form.
+  flag: Boolean = false
+  /// Render `keyword;` when true and `keyword off;` when false, for BIRD
+  /// switch options where an explicit off must override an inherited on.
+  explicitOff: Boolean = false
+  /// Text appended after the value, for example a time unit.
+  suffix: String?
+  /// How the renderer treats this property: a scalar `value`, a listing of
+  /// structured `options`, protocol `channels`, nested annotated `blocks`,
+  /// or static `routes`.
+  kind: ("value" | "options" | "channels" | "blocks" | "routes") = "value"
+  /// Custom rendering for composite statements. Receives the owning object
+  /// and returns unindented statement text, or null to render nothing.
+  render: ((Any) -> String?)?
+}
+
+/// Declares how a class renders as a BIRD block. Header functions receive
+/// the owning object and return unindented text; the renderer handles
+/// indentation.
+local class Block extends Annotation {
+  /// Block header line, without indent or trailing newline.
+  header: ((Any) -> String)?
+  /// Header line used instead when the annotated body is empty.
+  emptyHeader: ((Any) -> String)?
+  /// Unindented statements rendered ahead of the annotated body, inside
+  /// the block. The renderer indents each line.
+  bodyPrefix: ((Any) -> String)?
+  /// Whether the closing brace is followed by a semicolon.
+  semicolon: Boolean = false
+}
+
+/// BGP role types.
+typealias Role = "customer" | "peer" | "rs_client" | "provider"
+/// Address families a protocol channel can carry.
+typealias ChannelFamily =
+  "ipv4" | "ipv6" | "ipv4 sadr" | "ipv6 sadr" | "vpn4" | "vpn6" | "flow4" | "flow6" | "eth" | "mpls"
+/// Routing table types BIRD can define.
+typealias TableType =
+  "ipv4"
+    | "ipv6"
+    | "ipv4 sadr"
+    | "ipv6 sadr"
+    | "vpn4"
+    | "vpn6"
+    | "roa4"
+    | "roa6"
+    | "aspa"
+    | "flow4"
+    | "flow6"
+    | "eth"
+    | "mpls"
+/// A BIRD identifier: a letter or underscore followed by letters, digits,
+/// or underscores, excluding core configuration keywords BIRD reserves.
+typealias Name =
+  String(
+    matches(Regex(#"[a-zA-Z_][a-zA-Z0-9_]*"#))
+      && !List(
+        "as",
+        "aspa",
+        "babel",
+        "bfd",
+        "bgp",
+        "bmp",
+        "define",
+        "device",
+        "direct",
+        "eth",
+        "export",
+        "filter",
+        "flow4",
+        "flow6",
+        "function",
+        "import",
+        "include",
+        "ipv4",
+        "ipv6",
+        "kernel",
+        "local",
+        "mpls",
+        "neighbor",
+        "ospf",
+        "pipe",
+        "protocol",
+        "radv",
+        "rip",
+        "roa4",
+        "roa6",
+        "rpki",
+        "static",
+        "table",
+        "template",
+        "vpn4",
+        "vpn6",
+      ).contains(this),
+  )
+/// An autonomous system number. Zero is reserved and not a valid ASN here.
+typealias Asn = UInt32(this > 0)
+/// A TCP or UDP port number. Zero is not a usable listening or station port.
+typealias Port = UInt16(this > 0)
+/// A whole number of seconds, zero allowed. BIRD renders these timers in
+/// seconds, so fractional values are rejected instead of rounded.
+typealias WholeSeconds =
+  Duration(this >= 0.s && this.toUnit("s").value == this.toUnit("s").value.round())
+/// A positive whole number of seconds.
+typealias PositiveWholeSeconds =
+  Duration(this >= 1.s && this.toUnit("s").value == this.toUnit("s").value.round())
+/// A positive whole number of milliseconds, for BFD intervals BIRD renders
+/// in milliseconds.
+typealias PositiveWholeMilliseconds =
+  Duration(this >= 1.ms && this.toUnit("ms").value == this.toUnit("ms").value.round())
+
+/// Local autonomous system number used by BGP templates and sessions that
+/// do not set their own [BgpCommon.localAsn]. When unset, every template
+/// and session must set `localAsn` explicitly; see the constraints on
+/// [templates] and [sessions].
+localAsn: Asn?
+
+/// Router ID: a 32-bit number, usually written as an IPv4 address,
+/// identifying this router in protocols such as BGP and OSPF. BIRD User's
+/// Guide section 3.2 (Global options).
+@Statement { keyword = "router id" }
+routerId: String?
+/// Host name BIRD reports for this router, used by protocols that advertise a
+/// hostname. Defaults to the system hostname.
+@Statement { keyword = "hostname"; quoted = true }
+hostname: String?
+/// Domain name appended to the hostname where a fully qualified name is
+/// needed.
+@Statement { keyword = "domain"; quoted = true }
+domain: String?
+/// Log classes sent to syslog, for example `all` or a list such as `info,
+/// warning, error`.
+@Statement { keyword = "log syslog" }
+logSyslog: String?
+/// Log classes sent to standard error, for example `all`.
+@Statement { keyword = "log stderr" }
+logStderr: String?
+/// File BIRD logs to, rendered with [logFileClasses] when set.
+@Statement {
+  render = (it) ->
+    let (file = it.getProperty("logFile") as String?)
+    let (classes = it.getProperty("logFileClasses") as String?)
+      if (file == null)
+        null
+      else
+        "log \(quote(file))\(if (classes != null) " \(classes)" else "");"
+}
+logFile: String?
+/// Log classes written to [logFile]. When unset, BIRD logs all classes to the
+/// file.
+logFileClasses: String?
+/// Protocol debug classes enabled for all protocols, for example `all` or
+/// `events, states`.
+@Statement { keyword = "debug protocols" }
+debugProtocols: String?
+/// Channel debug classes enabled for all channels.
+@Statement { keyword = "debug channels" }
+debugChannels: String?
+/// Format for times in route listings, for example `iso long` or a
+/// strftime-style string.
+@Statement { keyword = "timeformat route" }
+timeformatRoute: String?
+/// Format for times in protocol listings.
+@Statement { keyword = "timeformat protocol" }
+timeformatProtocol: String?
+/// Base time format other time formats derive from.
+@Statement { keyword = "timeformat base" }
+timeformatBase: String?
+/// Format for timestamps in log messages.
+@Statement { keyword = "timeformat log" }
+timeformatLog: String?
+/// Address the BGP listening socket binds to. Rendered with [listenBgpPort]
+/// when set.
+@Statement {
+  render = (it) ->
+    let (address = it.getProperty("listenBgpAddress") as String?)
+    let (port = it.getProperty("listenBgpPort") as Port?)
+      if (address == null)
+        null
+      else
+        "listen bgp address \(address)\(if (port != null) " port \(port)" else "");"
+}
+listenBgpAddress: String?
+/// Port of the BGP listening socket. BIRD's default is 179.
+listenBgpPort: Port?
+/// File MRT dump records are written to.
+@Statement { keyword = "mrtdump"; quoted = true }
+mrtdumpFile: String?
+/// Warn in the log when a BIRD event takes longer than this to process.
+hidden watchdogWarning: PositiveWholeSeconds?
+/// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+@Statement { keyword = "watchdog warning"; suffix = " s" }
+fixed watchdogWarningSeconds: Int? =
+  watchdogWarning?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+/// Abort BIRD when a single event takes longer than this, as a watchdog
+/// against hangs.
+hidden watchdogTimeout: PositiveWholeSeconds?
+/// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+@Statement { keyword = "watchdog timeout"; suffix = " s" }
+fixed watchdogTimeoutSeconds: Int? =
+  watchdogTimeout?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+/// Path of the Unix socket the BIRD command-line client connects to.
+@Statement { keyword = "cli socket"; quoted = true }
+cliSocket: String?
+/// How long BIRD waits for graceful restart recovery to finish before
+/// synchronizing routes.
+hidden gracefulRestartWait: WholeSeconds?
+/// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+@Statement { keyword = "graceful restart wait" }
+fixed gracefulRestartWaitSeconds: Int? =
+  gracefulRestartWait?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+/// Additional structured options rendered in this block.
+@Statement { kind = "options" }
+extraOptions: Listing<Option>
+/// Files rendered as BIRD `include` statements.
+includes: Listing<String>
+/// Constants rendered as BIRD `define` statements.
+constants: Listing<Constant>
+/// Routing tables to define.
+tables: Listing<TableDef>
+/// BGP templates to define.
+templates: Listing<BgpTemplate((localAsn == null).implies(this.localAsn != null))>
+/// BGP sessions to define.
+sessions: Listing<BgpSession((localAsn == null).implies(this.localAsn != null))>
+/// RPKI instances to define.
+rpkis: Listing<Rpki>
+/// BMP instances to define.
+bmps: Listing<Bmp>
+/// BFD instances to define.
+bfds: Listing<Bfd>
+/// Kernel protocol instances to define.
+kernels: Listing<Kernel>
+/// Device protocol instances to define.
+devices: Listing<Device>
+/// Direct protocol instances to define.
+directs: Listing<Direct>
+/// Static protocol instances to define.
+statics: Listing<Static>
+/// Pipe protocol instances to define.
+pipes: Listing<Pipe>
+/// Protocols without a dedicated typed class.
+genericProtocols: Listing<GenericProtocol>
+
+/// Filters and any syntax not yet typed. This is the only raw escape hatch.
+rawBlocks: Listing<String>
+
+/// Structured escape hatch for protocol options that do not yet have a
+/// dedicated typed field. This is still structured data, not a raw block:
+/// key and value render as one statement, children render as a block.
+class Option {
+  /// Statement keyword or block header.
+  key: String
+  /// Statement value, rendered after [key].
+  value: String?
+  /// Nested options rendered as a block.
+  children: Listing<Option>
+  /// Set false for block headers such as `interface "eth0" { ... }`.
+  semicolon: Boolean = true
+}
+
+/// A routing table definition. See BIRD User's Guide section 3.3
+/// (Routing table options).
+class TableDef {
+  /// Network type of the table, which determines the routes it can hold. BIRD
+  /// User's Guide section 3.3 (Routing table options).
+  type: TableType
+  /// Name of the routing table, referenced by channels and filters.
+  name: Name
+  /// Keep the table sorted. Sorted tables iterate in prefix order but cost more
+  /// memory and CPU.
+  sorted: Boolean = false
+}
+
+/// A BIRD `define` constant.
+class Constant {
+  /// Name of the constant, usable in filters and other expressions.
+  name: Name
+  /// Value expression assigned to the constant, rendered verbatim after `=`.
+  value: String
+}
+
+/// A protocol channel and its import/export policy. See BIRD User's
+/// Guide section 3.5 (Channel options).
+@Block {
+  header = (it) -> "\((it as Channel).family) {"
+  emptyHeader = (it) -> "\((it as Channel).family);"
+  semicolon = true
+}
+class Channel {
+  /// Address family this channel carries, rendered as the channel keyword, for
+  /// example `ipv6`. Required: BIRD channel syntax starts with the family. BIRD
+  /// User's Guide section 3.5 (Channel options).
+  family: ChannelFamily
+  /// Routing table this channel is connected to. BIRD's default is the primary
+  /// table for the family, such as `master6`.
+  @Statement { keyword = "table" }
+  table: Name?
+  /// Table used for recursive next-hop resolution through IGP routes.
+  @Statement { keyword = "igp table" }
+  igpTable: Name?
+  /// Preference of routes from this channel; lower wins when the same prefix
+  /// arrives from several protocols.
+  @Statement { keyword = "preference" }
+  preference: Int?
+  /// Keep a per-protocol import table holding routes before import filtering,
+  /// for example for BMP pre-policy monitoring or `show route import-table`.
+  @Statement { keyword = "import table"; explicitOff = true }
+  importTable: Boolean?
+  /// Keep a per-protocol export table holding routes after export filtering.
+  @Statement { keyword = "export table"; explicitOff = true }
+  exportTable: Boolean?
+  /// Import no routes from this protocol into the table.
+  @Statement { keyword = "import none"; flag = true }
+  importNone: Boolean = false
+  /// Export no routes from the table to this protocol.
+  @Statement { keyword = "export none"; flag = true }
+  exportNone: Boolean = false
+  /// Import all routes without filtering.
+  @Statement { keyword = "import all"; flag = true }
+  importAll: Boolean = false
+  /// Export all routes without filtering.
+  @Statement { keyword = "export all"; flag = true }
+  exportAll: Boolean = false
+  /// Filter names only. Filter bodies stay in rawBlocks.
+  @Statement { keyword = "import filter" }
+  importFilter: Name?
+  /// Name of the filter applied to routes exported to the protocol. Filter
+  /// bodies live in [rawBlocks].
+  @Statement { keyword = "export filter" }
+  exportFilter: Name?
+  /// Maximum number of routes accepted on import; exceeding it can restart or
+  /// disable the protocol depending on the limit action.
+  @Statement { keyword = "import limit" }
+  importLimit: UInt?
+  /// Maximum number of routes sent on export.
+  @Statement { keyword = "export limit" }
+  exportLimit: UInt?
+  /// Maximum number of routes received from the neighbor, counted before import
+  /// filtering.
+  @Statement { keyword = "receive limit" }
+  receiveLimit: UInt?
+  /// Keep routes rejected by the import filter in the import table, so they can
+  /// be inspected and re-evaluated on filter reload.
+  @Statement { keyword = "import keep filtered" }
+  importKeepFiltered: Boolean?
+  /// Re-validate routes in this channel automatically when RPKI data changes.
+  @Statement { keyword = "rpki reload" }
+  rpkiReload: Boolean?
+  /// Advertise this router as the next hop for exported routes instead of the
+  /// original next hop.
+  @Statement { keyword = "next hop self" }
+  nextHopSelf: Boolean?
+  /// Keep the original next hop on exported routes even where BIRD would
+  /// normally rewrite it.
+  @Statement { keyword = "next hop keep" }
+  nextHopKeep: Boolean?
+  /// Allow IPv4 routes with an IPv6 next hop, as used on IPv6-only links (RFC
+  /// 8950).
+  @Statement { keyword = "extended next hop" }
+  extendedNextHop: Boolean?
+  /// How next hops are resolved: `recursive` through the IGP table, or `direct`
+  /// on a connected interface.
+  @Statement { keyword = "gateway" }
+  gateway: ("recursive" | "direct")?
+  /// Take the hardware link state into account: routes are withdrawn when the
+  /// interface link goes down.
+  @Statement { keyword = "check link" }
+  checkLink: Boolean?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// Options shared by BGP templates and sessions. Not instantiated
+/// directly. See BIRD User's Guide section 6.4 (BGP).
+abstract class BgpCommon {
+  /// Human-readable description rendered as the BIRD `description` statement.
+  @Statement { keyword = "description"; quoted = true }
+  description: String?
+  /// Local AS number for this session, rendered as `local as`. When unset, the
+  /// root [localAsn] fallback is rendered instead; the listing constraints
+  /// require one of the two. BIRD User's Guide section 6.4 (BGP).
+  @Statement {
+    render = (it) ->
+      let (s = it as BgpCommon)
+        if (s.localAsn == null)
+          null
+        else
+          "local \(if (s.localAddress != null) "\(s.localAddress) " else "")as \(s.localAsn);"
+  }
+  localAsn: Asn?
+  /// Local address for the BGP connection, rendered before `as` in the `local`
+  /// statement.
+  localAddress: String?
+  /// Local BGP role for route leak prevention (RFC 9234): `customer`, `peer`,
+  /// `rs_client`, or `provider`. Sets the Only-to-Customer attribute handling.
+  @Statement { keyword = "local role" }
+  role: Role?
+  /// Interface the neighbor is reached on, for link-local neighbors. Cannot be
+  /// combined with [multihop].
+  @Statement { keyword = "interface"; quoted = true }
+  interface: String?
+  /// Source address used for the outgoing BGP TCP connection.
+  @Statement { keyword = "source address" }
+  sourceAddress: String?
+  /// TTL for multihop eBGP sessions where the neighbor is not directly
+  /// connected. Cannot be combined with [interface].
+  @Statement { keyword = "multihop" }
+  multihop: UInt8(this > 0)?
+  /// Use the Generalized TTL Security Mechanism (RFC 5082): outgoing packets
+  /// get TTL 255 and incoming packets must arrive with a high TTL.
+  @Statement { keyword = "ttl security" }
+  ttlSecurity: Boolean?
+  /// TCP-MD5 password for the BGP session.
+  @Statement { keyword = "password"; quoted = true }
+  password: String?
+  /// Do not initiate the TCP connection; only accept incoming connections from
+  /// the neighbor.
+  @Statement { keyword = "passive" }
+  passive: Boolean?
+  /// Hold timer: the session is declared down when no keepalive or update
+  /// arrives within this time. Zero disables the timer.
+  hidden holdTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "hold time" }
+  fixed holdTimeSeconds: Int? = holdTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Interval between keepalive messages sent to the neighbor.
+  hidden keepAliveTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "keepalive time" }
+  fixed keepAliveTimeSeconds: Int? =
+    keepAliveTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Delay before retrying a failed connection attempt.
+  hidden connectRetryTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "connect retry time" }
+  fixed connectRetryTimeSeconds: Int? =
+    connectRetryTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Hold timer used while the session is still starting up, before the first
+  /// keepalive.
+  hidden startupHoldTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "startup hold time" }
+  fixed startupHoldTimeSeconds: Int? =
+    startupHoldTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// How long the session stays down after an error before reconnecting.
+  hidden errorHoldTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "error hold time" }
+  fixed errorHoldTimeSeconds: Int? =
+    errorHoldTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Time after which the error hold time resets to its initial value.
+  hidden errorForgetTime: WholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "error forget time" }
+  fixed errorForgetTimeSeconds: Int? =
+    errorForgetTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Disable the protocol after an error instead of reconnecting automatically.
+  @Statement { keyword = "disable after error" }
+  disableAfterError: Boolean?
+  /// Enable BGP graceful restart (RFC 4724), so routes survive a neighbor
+  /// restart for the restart time.
+  @Statement { keyword = "graceful restart"; explicitOff = true }
+  gracefulRestart: Boolean?
+  /// Time the neighbor may take to restart while its routes are kept as stale.
+  hidden gracefulRestartTime: PositiveWholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "graceful restart time" }
+  fixed gracefulRestartTimeSeconds: Int? =
+    gracefulRestartTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Enable long-lived graceful restart (LLGR), keeping stale routes with
+  /// reduced preference for a longer period.
+  @Statement { keyword = "long lived graceful restart" }
+  longLivedGracefulRestart: Boolean?
+  /// Advertise the route refresh capability, allowing the neighbor to request
+  /// re-advertisement.
+  @Statement { keyword = "route refresh" }
+  routeRefresh: Boolean?
+  /// Advertise this router's hostname to the neighbor using the FQDN
+  /// capability.
+  @Statement { keyword = "advertise hostname" }
+  advertiseHostname: Boolean?
+  /// Hostname advertised to the neighbor when [advertiseHostname] is enabled.
+  @Statement { keyword = "hostname"; quoted = true }
+  hostname: String?
+  /// Domain name advertised with the hostname to the neighbor.
+  @Statement { keyword = "domain"; quoted = true }
+  domain: String?
+  /// Use BGP capability negotiation in the OPEN message. Disabling is only for
+  /// very old peers.
+  @Statement { keyword = "capabilities" }
+  capabilities: Boolean?
+  /// Reject routes whose AS path does not start with the neighbor's AS number.
+  @Statement { keyword = "enforce first as" }
+  enforceFirstAs: Boolean?
+  /// Allow the local AS number to appear this many times in received AS paths,
+  /// for sites reusing an ASN.
+  @Statement { keyword = "allow local as" }
+  allowLocalAs: UInt?
+  /// AS number presented to this neighbor instead of the real local AS, for AS
+  /// migration. See also [allowLocalAs].
+  @Statement { keyword = "local as" }
+  localAs: Asn?
+  /// Consider AS path length in best-path selection.
+  @Statement { keyword = "path metric" }
+  pathMetric: Boolean?
+  /// Consider the MED attribute in best-path selection.
+  @Statement { keyword = "med metric" }
+  medMetric: Boolean?
+  /// Compare MED deterministically across all paths from the same neighboring
+  /// AS, regardless of arrival order.
+  @Statement { keyword = "deterministic med" }
+  deterministicMed: Boolean?
+  /// Consider the IGP metric to the next hop in best-path selection.
+  @Statement { keyword = "igp metric" }
+  igpMetric: Boolean?
+  /// Advertise this router as next hop on all exported routes, at the protocol
+  /// level rather than per channel.
+  @Statement { keyword = "next hop self" }
+  nextHopSelf: Boolean?
+  /// Keep original next hops on exported routes, at the protocol level rather
+  /// than per channel.
+  @Statement { keyword = "next hop keep" }
+  nextHopKeep: Boolean?
+  /// What to do when a route's next hop has no link-local address: `drop` it,
+  /// `ignore` the problem, or use `self` as next hop.
+  @Statement { keyword = "missing lladdr" }
+  missingLladdr: ("drop" | "ignore" | "self")?
+  /// How next hops are resolved for this session: `recursive` or `direct`.
+  @Statement { keyword = "gateway" }
+  gateway: ("recursive" | "direct")?
+  /// Use BFD to detect neighbor liveness for this session. Requires a BFD
+  /// protocol instance.
+  @Statement { keyword = "bfd"; explicitOff = true }
+  bfd: Boolean?
+  /// Take the hardware link state of the neighbor interface into account.
+  @Statement { keyword = "check link" }
+  checkLink: Boolean?
+  /// Bind the listening socket strictly to the local address, so only
+  /// connections to that address are accepted.
+  @Statement { keyword = "strict bind" }
+  strictBind: Boolean?
+  /// VRF the BGP session socket belongs to.
+  @Statement { keyword = "vrf"; quoted = true }
+  vrf: String?
+  /// Enable MPLS label exchange for this session.
+  @Statement { keyword = "mpls" }
+  mpls: Boolean?
+  /// Advertise support for extended BGP messages larger than 4096 bytes (RFC
+  /// 8654).
+  @Statement { keyword = "extended messages" }
+  extendedMessages: Boolean?
+  /// Interpret well-known communities such as no-export and no-advertise
+  /// instead of treating them as plain values.
+  @Statement { keyword = "interpret communities" }
+  interpretCommunities: Boolean?
+  /// Support large communities (RFC 8092) on this session.
+  @Statement { keyword = "large communities" }
+  largeCommunities: Boolean?
+  /// Support extended communities on this session.
+  @Statement { keyword = "extended communities" }
+  extendedCommunities: Boolean?
+  /// ADD-PATH capability (RFC 7911): `true`/`false`, or `tx`, `rx`, `both` to
+  /// advertise multiple paths per prefix.
+  @Statement {
+    render = (it) ->
+      let (s = it as BgpCommon)
+        if (s.addPaths == null)
+          null
+        else
+          "add paths \(if (s.addPaths == true) "on" else if (s.addPaths == false) "off" else s.addPaths);"
+  }
+  addPaths: (Boolean | "tx" | "rx" | "both")?
+  /// Maximum number of routes accepted from this neighbor.
+  @Statement { keyword = "route limit" }
+  routeLimit: UInt?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+  /// Protocol channels.
+  @Statement { kind = "channels" }
+  channels: Listing<Channel>
+}
+
+/// A BGP template other sessions can inherit from.
+@Block {
+  header = (it) ->
+    "template bgp \((it as BgpTemplate).name)"
+      + "\(if ((it as BgpTemplate).fromTemplate != null) " from \((it as BgpTemplate).fromTemplate)" else "") {"
+}
+class BgpTemplate extends BgpCommon {
+  /// Template name, referenced by sessions through [BgpSession.template].
+  name: Name
+  /// Template this template inherits options from.
+  fromTemplate: Name?
+}
+
+/// A BGP protocol session.
+@Block {
+  header = (it) ->
+    "protocol bgp \((it as BgpSession).name)"
+      + "\(if ((it as BgpSession).template != null) " from \((it as BgpSession).template)" else "") {"
+}
+class BgpSession extends BgpCommon {
+  /// Protocol name of this BGP session.
+  name: Name
+  /// Neighbor's AS number, rendered in the `neighbor ... as ...` statement.
+  @Statement {
+    render = (it) -> let (s = it as BgpSession) "neighbor \(s.neighbor) as \(s.asn);"
+  }
+  asn: Asn
+  /// Neighbor's IP address, rendered in the `neighbor ... as ...` statement.
+  neighbor: String
+  /// Template this session inherits options from.
+  template: Name?
+}
+
+/// An RPKI-to-router protocol instance, including ROA and ASPA tables.
+/// See BIRD User's Guide section 6.15 (RPKI). At least one of [roa4Table],
+/// [roa6Table], or [aspaTable] must be set; each set table is declared and
+/// connected as a channel. ASPA requires [minVersion] 2.
+@Block {
+  header = (it) ->
+    "protocol rpki\(if ((it as Rpki).name != null) " \((it as Rpki).name)" else "") {"
+  bodyPrefix = (it) ->
+    let (r = it as Rpki)
+      "\(if (r.roa4Table != null) "roa4 { table \(r.roa4Table); };\n" else "")"
+        + "\(if (r.roa6Table != null) "roa6 { table \(r.roa6Table); };\n" else "")"
+        + "\(if (r.aspaTable != null) "aspa { table \(r.aspaTable); };\n" else "")"
+}
+class Rpki {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Address of the RPKI cache server, as an IP address or a quoted domain
+  /// name. Required by BIRD; only one cache can be specified per protocol.
+  @Statement {
+    render = (it) ->
+      let (r = it as Rpki)
+        "remote \(r.remote)\(if (r.port != null) " port \(r.port)" else "");"
+  }
+  remote: String
+  /// Port of the cache server.
+  ///
+  /// Default if unspecified: `323` for TCP transport, `22` for SSH
+  /// transport (BIRD's defaults; the statement is omitted)
+  port: Port?
+  /// Source address used for the RTR session.
+  @Statement { keyword = "local address" }
+  localAddress: String?
+  /// Table receiving IPv4 ROA records. Declared as `roa4 table` and
+  /// connected with a `roa4` channel when set.
+  roa4Table: Name?
+  /// Table receiving IPv6 ROA records. Declared as `roa6 table` and
+  /// connected with a `roa6` channel when set.
+  roa6Table: Name?
+  /// Table receiving ASPA records. Declared as `aspa table` and connected
+  /// with an `aspa` channel when set. Requires [minVersion] 2.
+  aspaTable: Name?
+  /// Minimal allowed RTR protocol version. BIRD drops the session rather
+  /// than downgrade below this version.
+  ///
+  /// Default if unspecified: `0` (BIRD's default; statement omitted)
+  @Statement { keyword = "min version" }
+  minVersion: Int(isBetween(0, 2))?
+  /// Maximal RTR protocol version BIRD starts with.
+  ///
+  /// Default if unspecified: `2` (BIRD's default; statement omitted)
+  @Statement { keyword = "max version" }
+  maxVersion: Int(isBetween(0, 2))?
+  /// How long to wait before retrying after a failed query. `keep`
+  /// suppresses updating this value from the cache server.
+  ///
+  /// Default if unspecified: `600.s` (BIRD's default; statement omitted)
+  hidden retryKeep: PositiveWholeSeconds?
+  /// Derived [retryKeep] in whole seconds, rendered as `retry keep`.
+  @Statement { keyword = "retry keep" }
+  fixed retryKeepSeconds: Int? = retryKeep?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// How long to wait before polling the cache again. `keep` suppresses
+  /// updating this value from the cache server.
+  ///
+  /// Default if unspecified: `3600.s` (BIRD's default; statement omitted)
+  hidden refreshKeep: PositiveWholeSeconds?
+  /// Derived [refreshKeep] in whole seconds, rendered as `refresh keep`.
+  @Statement { keyword = "refresh keep" }
+  fixed refreshKeepSeconds: Int? =
+    refreshKeep?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// How long received records are kept without a successful refresh
+  /// before they are deleted. `keep` suppresses updating this value from
+  /// the cache server.
+  ///
+  /// Default if unspecified: `7200.s` (BIRD's default; statement omitted)
+  hidden expireKeep: PositiveWholeSeconds?
+  /// Derived [expireKeep] in whole seconds, rendered as `expire keep`.
+  @Statement { keyword = "expire keep" }
+  fixed expireKeepSeconds: Int? =
+    expireKeep?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Ignore the max length in ROA records and use the maximum prefix
+  /// length instead.
+  ///
+  /// Default if unspecified: `false` (BIRD's default; statement omitted)
+  @Statement { keyword = "ignore max length" }
+  ignoreMaxLength: Boolean?
+  /// Transport for the RTR session. When unset, BIRD uses plain TCP with
+  /// no authentication and no transport block is rendered. Setting this
+  /// renders the transport block with the options below.
+  @Statement {
+    render = (it) ->
+      let (r = it as Rpki)
+        if (r.transport == "tcp")
+          "transport tcp {\n"
+            + "\(if (r.tcpAuthentication != null) "    authentication \(r.tcpAuthentication);\n" else "")"
+            + "\(if (r.tcpPassword != null) "    password \(quote(r.tcpPassword));\n" else "")"
+            + "};"
+        else if (r.transport == "ssh")
+          "transport ssh {\n"
+            + "\(if (r.sshBirdPrivateKey != null) "    bird private key \(quote(r.sshBirdPrivateKey));\n" else "")"
+            + "\(if (r.sshRemotePublicKey != null) "    remote public key \(quote(r.sshRemotePublicKey));\n" else "")"
+            + "\(if (r.sshUser != null) "    user \(quote(r.sshUser));\n" else "")"
+            + "};"
+        else
+          null
+  }
+  transport: ("tcp" | "ssh")?
+  /// TCP authentication method for the RTR session.
+  ///
+  /// Default if unspecified: no authentication (BIRD's default)
+  tcpAuthentication: ("none" | "md5")?
+  /// Password for TCP-MD5 authentication of the RTR session.
+  tcpPassword: String?
+  /// Path to BIRD's private SSH key for the RTR session.
+  sshBirdPrivateKey: String?
+  /// Path to the cache server's public SSH key, for verifying its
+  /// identity.
+  sshRemotePublicKey: String?
+  /// SSH user name for the RTR session. Required by BIRD for SSH
+  /// transport.
+  sshUser: String?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A BMP monitoring protocol instance, reporting BGP session and route
+/// data to a monitoring station. See BIRD User's Guide section 6.5
+/// (BMP).
+@Block {
+  header = (it) -> "protocol bmp\(if ((it as Bmp).name != null) " \((it as Bmp).name)" else "") {"
+}
+class Bmp {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// IP address of the BMP monitoring station BIRD connects to. BIRD User's
+  /// Guide section 6.5 (BMP).
+  @Statement {
+    render = (it) ->
+      let (b = it as Bmp) "station address ip \(b.stationAddress) port \(b.stationPort);"
+  }
+  stationAddress: String
+  /// TCP port of the BMP monitoring station. Required, as BIRD's
+  /// `station address` statement includes the port.
+  stationPort: Port
+  /// System name reported to the monitoring station in BMP initiation messages.
+  @Statement { keyword = "system name"; quoted = true }
+  stationName: String?
+  /// System description reported to the monitoring station.
+  @Statement { keyword = "system description"; quoted = true }
+  stationDescription: String?
+  /// Route monitoring streams to send, for example `pre_policy` for routes
+  /// before import filtering and `post_policy` for accepted routes.
+  @Statement {
+    render = (it) ->
+      let (lines = (it as Bmp).monitoring.toList().map((m) -> "monitoring rib in \(m) on;"))
+        if (lines.isEmpty) null else lines.join("\n")
+  }
+  monitoring: Listing<"pre_policy" | "post_policy">(isDistinct)
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// BFD settings for interfaces matching a pattern. See BIRD User's
+/// Guide section 6.3 (BFD).
+@Block {
+  header = (it) -> "interface \(quote((it as BfdInterface).pattern)) {"
+  semicolon = true
+}
+class BfdInterface {
+  /// Interface name pattern these BFD settings apply to, for example `eth*`.
+  /// BIRD User's Guide section 6.3 (BFD).
+  pattern: String
+  /// Desired minimum interval between BFD control packets, used for both
+  /// directions unless [rxInterval] or [txInterval] overrides it.
+  hidden interval: PositiveWholeMilliseconds?
+  /// Derived whole-milliseconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "interval"; suffix = " ms" }
+  fixed intervalMs: Int? = interval?.ifNonNull((it) -> it.toUnit("ms").value.round().toInt())
+  /// Minimum interval between received BFD control packets this router can
+  /// handle.
+  hidden rxInterval: PositiveWholeMilliseconds?
+  /// Derived whole-milliseconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "min rx interval"; suffix = " ms" }
+  fixed rxIntervalMs: Int? = rxInterval?.ifNonNull((it) -> it.toUnit("ms").value.round().toInt())
+  /// Minimum interval between transmitted BFD control packets.
+  hidden txInterval: PositiveWholeMilliseconds?
+  /// Derived whole-milliseconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "min tx interval"; suffix = " ms" }
+  fixed txIntervalMs: Int? = txInterval?.ifNonNull((it) -> it.toUnit("ms").value.round().toInt())
+  /// Transmit interval used while no BFD session is up on the interface.
+  hidden idleTxInterval: PositiveWholeMilliseconds?
+  /// Derived whole-milliseconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "idle tx interval"; suffix = " ms" }
+  fixed idleTxIntervalMs: Int? =
+    idleTxInterval?.ifNonNull((it) -> it.toUnit("ms").value.round().toInt())
+  /// Number of missed packets after which the neighbor is declared down;
+  /// detection time is roughly interval times multiplier.
+  @Statement { keyword = "multiplier" }
+  multiplier: UInt?
+  /// BFD authentication method: `none`, `simple`, or keyed MD5/SHA1,
+  /// optionally `meticulous`. BIRD User's Guide section 6.3 (BFD).
+  @Statement { keyword = "authentication" }
+  authentication: (
+    "none"
+      | "simple"
+      | "keyed md5"
+      | "keyed sha1"
+      | "meticulous keyed md5"
+      | "meticulous keyed sha1"
+  )?
+  /// Password for BFD authentication.
+  @Statement { keyword = "password"; quoted = true }
+  password: String?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A BFD protocol instance for fast neighbor liveness detection. See
+/// BIRD User's Guide section 6.3 (BFD).
+@Block {
+  header = (it) -> "protocol bfd\(if ((it as Bfd).name != null) " \((it as Bfd).name)" else "") {"
+}
+class Bfd {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Per-interface BFD settings, matched by interface name pattern.
+  @Statement { kind = "blocks" }
+  interfaces: Listing<BfdInterface>
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A kernel protocol instance synchronizing routes with the operating
+/// system. See BIRD User's Guide section 6.8 (Kernel).
+@Block {
+  header = (it) ->
+    "protocol kernel\(if ((it as Kernel).name != null) " \((it as Kernel).name)" else "") {"
+}
+class Kernel {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// OS kernel routing table this instance synchronizes with, on systems
+  /// supporting multiple tables. BIRD User's Guide section 6.8 (Kernel).
+  @Statement { keyword = "kernel table" }
+  kernelTable: UInt?
+  /// Learn routes added to the kernel table by other daemons or the
+  /// administrator.
+  @Statement { keyword = "learn" }
+  learn: Boolean?
+  /// Leave BIRD's routes in the kernel table when BIRD exits instead of
+  /// removing them.
+  @Statement { keyword = "persist" }
+  persist: Boolean?
+  /// Interval between scans of the kernel routing table for disappeared or
+  /// alien routes.
+  hidden scanTime: PositiveWholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "scan time" }
+  fixed scanTimeSeconds: Int? = scanTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Defer kernel synchronization during graceful restart recovery until
+  /// recovery finishes.
+  @Statement { keyword = "graceful restart"; explicitOff = true }
+  gracefulRestart: Boolean?
+  /// Export device routes to the kernel table as well.
+  @Statement { keyword = "device routes" }
+  deviceRoutes: Boolean?
+  /// Merge equivalent best and non-best routes into ECMP routes in the kernel.
+  @Statement { keyword = "merge paths" }
+  mergePaths: Boolean?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+  /// Protocol channels. When empty, no channel is rendered and
+  /// BIRD applies its own channel defaults.
+  @Statement { kind = "channels" }
+  channels: Listing<Channel>
+}
+
+/// A device protocol instance tracking network interfaces. Almost all
+/// other protocols need it to learn about interfaces. See BIRD User's
+/// Guide section 6.6 (Device).
+@Block {
+  header = (it) ->
+    "protocol device\(if ((it as Device).name != null) " \((it as Device).name)" else "") {"
+}
+class Device {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Interval between scans of the network interface list. BIRD User's Guide
+  /// section 6.6 (Device).
+  hidden scanTime: PositiveWholeSeconds?
+  /// Derived whole-seconds value of the hidden duration above, rendered as the corresponding BIRD statement.
+  @Statement { keyword = "scan time" }
+  fixed scanTimeSeconds: Int? = scanTime?.ifNonNull((it) -> it.toUnit("s").value.round().toInt())
+  /// Preferred interface address pattern, rendered as the `primary` statement.
+  @Statement { keyword = "primary"; quoted = true }
+  primary: String?
+  /// Interface patterns the device protocol tracks. When empty, BIRD tracks all
+  /// interfaces.
+  @Statement {
+    render = (it) ->
+      let (
+        lines = it.getProperty("interfacePatterns").toList().map((p) -> "interface \(quote(p));")
+      )
+        if (lines.isEmpty) null else lines.join("\n")
+  }
+  interfacePatterns: Listing<String>
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A direct protocol instance generating device routes for directly
+/// connected networks. See BIRD User's Guide section 6.7 (Direct).
+@Block {
+  header = (it) ->
+    "protocol direct\(if ((it as Direct).name != null) " \((it as Direct).name)" else "") {"
+}
+class Direct {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Interface patterns to generate device routes for. When empty, BIRD uses
+  /// all interfaces. BIRD User's Guide section 6.7 (Direct).
+  @Statement {
+    render = (it) ->
+      let (
+        lines = it.getProperty("interfacePatterns").toList().map((p) -> "interface \(quote(p));")
+      )
+        if (lines.isEmpty) null else lines.join("\n")
+  }
+  interfacePatterns: Listing<String>
+  /// Generate device routes only while the interface link is up.
+  @Statement { keyword = "check link" }
+  checkLink: Boolean?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+  /// Protocol channels. When empty, no channel is rendered and
+  /// BIRD applies its own channel defaults.
+  @Statement { kind = "channels" }
+  channels: Listing<Channel>
+}
+
+/// A single static route. See BIRD User's Guide section 6.16 (Static).
+class StaticRoute {
+  /// Destination prefix of the static route. BIRD User's Guide section 6.16
+  /// (Static).
+  prefix: String
+  /// Next-hop IP address for the route.
+  via: String?
+  /// Outgoing interface for the next hop, useful with link-local next hops or
+  /// several interfaces sharing a prefix.
+  dev: String?
+  /// Silently drop traffic to the prefix.
+  blackhole: Boolean = false
+  /// Reject traffic to the prefix with an ICMP unreachable message.
+  unreachable: Boolean = false
+  /// Reject traffic to the prefix with an ICMP administratively prohibited
+  /// message.
+  prohibit: Boolean = false
+  /// Next hop resolved recursively through the IGP table instead of being
+  /// directly connected.
+  recursive: String?
+  /// Preference of this route; lower wins against routes for the same prefix.
+  preference: Int?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A static protocol instance originating manually defined routes. See
+/// BIRD User's Guide section 6.16 (Static).
+@Block {
+  header = (it) ->
+    "protocol static\(if ((it as Static).name != null) " \((it as Static).name)" else "") {"
+}
+class Static {
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Protocol channels. When empty, no channel is rendered and
+  /// BIRD applies its own channel defaults.
+  @Statement { kind = "channels" }
+  channels: Listing<Channel>
+  /// Static routes this protocol instance originates.
+  @Statement { kind = "routes" }
+  routes: Listing<StaticRoute>
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// A pipe protocol connecting two routing tables, passing routes
+/// between them subject to channel filters. See BIRD User's Guide
+/// section 6.12 (Pipe).
+@Block { header = (it) -> "protocol pipe \((it as Pipe).name) {" }
+class Pipe {
+  /// Protocol name of this pipe instance.
+  name: Name
+  /// First routing table the pipe connects. BIRD User's Guide section 6.12
+  /// (Pipe).
+  @Statement { keyword = "table" }
+  table: Name
+  /// Second routing table the pipe connects; routes flow between [table] and
+  /// this table subject to filters.
+  @Statement { keyword = "peer table" }
+  peerTable: Name
+  /// Name of the filter applied to routes imported through the pipe.
+  @Statement { keyword = "import filter" }
+  importFilter: Name?
+  /// Name of the filter applied to routes exported through the pipe.
+  @Statement { keyword = "export filter" }
+  exportFilter: Name?
+  /// Additional structured options rendered in this block.
+  @Statement { kind = "options" }
+  extraOptions: Listing<Option>
+}
+
+/// OSPF, Babel, RIP, RadV, L3VPN, MPLS, Aggregator, and future protocols.
+/// Use Option trees for their nested interface, area, and channel blocks.
+@Block {
+  header = (it) ->
+    "protocol \((it as GenericProtocol).kind)"
+      + "\(if ((it as GenericProtocol).name != null) " \((it as GenericProtocol).name)" else "")"
+      + "\(if ((it as GenericProtocol).template != null) " from \((it as GenericProtocol).template)" else "") {"
+}
+class GenericProtocol {
+  /// Protocol keyword, for example `ospf v3`, `babel`, `rip ng`, or `radv`.
+  kind: String(matches(Regex(#"[a-z][a-z0-9 ]*"#)))
+  /// Protocol name. When unset, BIRD assigns a name automatically.
+  name: Name?
+  /// Template this protocol inherits options from.
+  template: Name?
+  /// Human-readable description rendered as the BIRD `description` statement.
+  @Statement { keyword = "description"; quoted = true }
+  description: String?
+  /// Protocol options as structured [Option] trees, for nested interface, area,
+  /// and similar blocks.
+  @Statement { kind = "options" }
+  options: Listing<Option>
+  /// Protocol channels. When empty, no channel is rendered and
+  /// BIRD applies its own channel defaults.
+  @Statement { kind = "channels" }
+  channels: Listing<Channel>
+}
+
+local const quoteRenderer = new JsonRenderer {}
+
+/// Renders a string as a quoted, escaped BIRD string literal.
+local const function quote(value: String): String = quoteRenderer.renderValue(value)
+
+/// Renders BIRD configuration values.
+///
+/// All rendering logic lives in this [ValueRenderer] subclass. The
+/// [Statement] and [Block] annotations on properties and classes declare
+/// keywords, quoting, composite statement text, and block headers; this
+/// renderer walks them with reflection and handles indentation, document
+/// order, and cross-object validation.
+///
+/// The root module renders as a complete `bird.conf` document. Individual
+/// protocol, channel, and option objects render as their annotated block
+/// or statements. A BGP session rendered standalone shows its own
+/// `localAsn` only; the root [localAsn] fallback is applied when rendering
+/// the whole document.
+class Renderer extends ValueRenderer {
+  /// Renders a single BIRD object, such as a protocol or channel.
+  const function renderValue(value: Any): String =
+    if (value is Option)
+      renderOption(value, "    ")
+    else if (!reflect.Class(value.getClass()).annotations.filterIsInstance(Block).isEmpty)
+      renderBlock(value, "")
+    else
+      renderAnnotated(value, "    ")
+
+  /// Renders the root module as a complete `bird.conf` document.
+  const function renderDocument(value: Any): String =
+    let (props = value.toMap())
+    let (rootAsn = props["localAsn"] as Asn?)
+    let (
+      templates =
+        (props["templates"] as Listing<BgpTemplate>)
+          .toList()
+          .map((t) -> if (rootAsn == null || t.localAsn != null) t else (t) { localAsn = rootAsn })
+    )
+    let (
+      sessions =
+        (props["sessions"] as Listing<BgpSession>)
+          .toList()
+          .map((s) -> if (rootAsn == null || s.localAsn != null) s else (s) { localAsn = rootAsn })
+    )
+    let (rpkis = (props["rpkis"] as Listing<Rpki>).toList())
+    let (
+      _valid =
+        if (sessions.map((s) -> s.name).toSet().length != sessions.length)
+          throw("BGP session names must be unique")
+        else if (templates.map((t) -> t.name).toSet().length != templates.length)
+          throw("BGP template names must be unique")
+        else if (!templates.every((t) -> validateBgp("template \(t.name)", t)))
+          throw("unreachable")
+        else if (!sessions.every((s) -> validateBgp("session \(s.name)", s)))
+          throw("unreachable")
+        else if (!rpkis.every((r) -> validateRpki(r)))
+          throw("unreachable")
+        else
+          true
+    )
+    let (
+      parts = new Listing<String> {
+        "# Generated by cz.nic.bird. Do not edit by hand.\n"
+        renderAnnotated(value, "")
+        ...(props["includes"] as Listing<String>).toList().map((i) -> "include \(quote(i));\n")
+        ...(props["constants"] as Listing<Constant>)
+          .toList()
+          .map((k) -> "define \(k.name) = \(k.value);\n")
+        ...(props["tables"] as Listing<TableDef>)
+          .toList()
+          .map((t) -> "\(t.type) table \(t.name)\(if (t.sorted) " sorted" else "");\n")
+        ...(props["devices"] as Listing<Device>).toList().map((d) -> renderBlock(d, ""))
+        ...(props["directs"] as Listing<Direct>).toList().map((d) -> renderBlock(d, ""))
+        ...(props["kernels"] as Listing<Kernel>).toList().map((k) -> renderBlock(k, ""))
+        ...(props["statics"] as Listing<Static>).toList().map((s) -> renderBlock(s, ""))
+        ...rpkis.map((r) -> renderRpki(r))
+        ...(props["rawBlocks"] as Listing<String>).toList().map((b) -> normalizeRawBlock(b))
+        ...(props["bfds"] as Listing<Bfd>).toList().map((b) -> renderBlock(b, ""))
+        ...(props["bmps"] as Listing<Bmp>).toList().map((b) -> renderBlock(b, ""))
+        ...(props["pipes"] as Listing<Pipe>).toList().map((p) -> renderBlock(p, ""))
+        ...(props["genericProtocols"] as Listing<GenericProtocol>)
+          .toList()
+          .map((p) -> renderBlock(p, ""))
+        ...templates.map((t) -> renderBlock(t, ""))
+        ...sessions.map((s) -> renderBlock(s, ""))
+      }
+    )
+      parts.toList().filter((part) -> part != "").join("\n")
+
+  /// All reflected properties of a class, superclass properties first,
+  /// each in declaration order. Rendering follows declaration order, so
+  /// properties are declared in the order their statements should appear.
+  local const function allProperties(clazz: reflect.Class): List<reflect.Property> =
+    (clazz.superclass.ifNonNull((parent) -> allProperties(parent as reflect.Class)) ?? List())
+      + clazz.properties.values.toList()
+
+  /// Prepends [indent] to every non-empty line of [text].
+  local const function indentLines(text: String, indent: String): String =
+    text.split("\n").map((line) -> if (line == "") line else indent + line).join("\n")
+
+  /// Renders every [Statement]-annotated property of [value] at [indent].
+  ///
+  /// Unannotated properties are structural and render nothing here; they
+  /// feed block headers and composite statements through annotated
+  /// neighbours.
+  local const function renderAnnotated(value: Any, indent: String): String =
+    allProperties(reflect.Class(value.getClass()))
+      .map((prop) ->
+        let (statement = prop.annotations.filterIsInstance(Statement).firstOrNull)
+          if (statement == null)
+            ""
+          else if (statement.kind == "options")
+            (value.getProperty(prop.name) as Listing<Option>)
+              .toList()
+              .map((o) -> renderOption(o, indent))
+              .join("")
+          else if (statement.kind == "channels")
+            (value.getProperty(prop.name) as Listing<Channel>)
+              .toList()
+              .map((ch) -> renderBlock(ch, indent))
+              .join("")
+          else if (statement.kind == "blocks")
+            value.getProperty(prop.name).toList().map((item) -> renderBlock(item, indent)).join("")
+          else if (statement.kind == "routes")
+            (value.getProperty(prop.name) as Listing<StaticRoute>)
+              .toList()
+              .map((r) -> renderRoute(r, indent))
+              .join("")
+          else if (statement.render != null)
+            let (text = statement.render.apply(value))
+              if (text == null || text == "") "" else indentLines(text, indent) + "\n"
+          else
+            let (v = value.getProperty(prop.name))
+              if (v == null)
+                ""
+              else if (statement.explicitOff)
+                if (v == true)
+                  "\(indent)\(statement.keyword);\n"
+                else
+                  "\(indent)\(statement.keyword) off;\n"
+              else if (statement.flag)
+                if (v == true) "\(indent)\(statement.keyword);\n" else ""
+              else if (v is Boolean)
+                "\(indent)\(statement.keyword) \(if (v) "on" else "off");\n"
+              else
+                "\(indent)\(statement.keyword) "
+                  + "\(if (statement.quoted) quote(v as String) else v)"
+                  + "\(statement.suffix ?? "");\n"
+      )
+      .join("")
+
+  /// Renders a [Block]-annotated object: header, annotated body, and
+  /// closing brace, all at [indent].
+  local const function renderBlock(value: Any, indent: String): String =
+    let (
+      _valid =
+        if (value is Channel)
+          validateChannel(value)
+        else if (value is BgpCommon)
+          validateBgp("protocol", value)
+        else if (value is Rpki)
+          validateRpki(value)
+        else
+          true
+    )
+    let (block = reflect.Class(value.getClass()).annotations.filterIsInstance(Block).firstOrNull)
+    let (body = renderAnnotated(value, indent + "    "))
+    let (prefix = block?.bodyPrefix?.apply(value) ?? "")
+      if (block == null)
+        throw("No @Block annotation on \(value.getClass())")
+      else if (body == "" && prefix == "" && block.emptyHeader != null)
+        indent + block.emptyHeader.apply(value) + "\n"
+      else
+        indent
+          + block.header.apply(value)
+          + "\n"
+          + (if (prefix == "") "" else indentLines(prefix, indent + "    ") + "\n")
+          + body
+          + indent
+          + "}"
+          + "\(if (block.semicolon) ";" else "")\n"
+
+  /// Renders one structured [Option], recursing into its children.
+  local const function renderOption(o: Option, indent: String): String =
+    if (!o.children.isEmpty)
+      "\(indent)\(o.key)\(if (o.value != null) " \(o.value)" else "") {\n"
+        + o.children.toList().map((c) -> renderOption(c, indent + "    ")).join("")
+        + "\(indent)}\(if (o.semicolon) ";" else "")\n"
+    else
+      "\(indent)\(o.key)\(if (o.value != null) " \(o.value)" else "")"
+        + "\(if (o.semicolon) ";" else "")\n"
+
+  /// Renders one static route statement, followed by any structured
+  /// per-route options.
+  local const function renderRoute(r: StaticRoute, indent: String): String =
+    let (_valid = validateRoute(r))
+      "\(indent)route \(r.prefix)"
+        + "\(if (r.via != null) " via \(r.via)" else "")"
+        + "\(if (r.dev != null) " dev \(quote(r.dev))" else "")"
+        + "\(if (r.blackhole) " blackhole" else "")"
+        + "\(if (r.unreachable) " unreachable" else "")"
+        + "\(if (r.prohibit) " prohibit" else "")"
+        + "\(if (r.recursive != null) " recursive \(r.recursive)" else "")"
+        + "\(if (r.preference != null) " { preference \(r.preference); }" else "")"
+        + ";\n"
+        + renderAnnotated(r, indent)
+
+  /// Renders an RPKI protocol, declaring its ROA/ASPA tables first.
+  local const function renderRpki(r: Rpki): String =
+    let (
+      declarations =
+        "\(if (r.roa4Table != null) "roa4 table \(r.roa4Table);\n" else "")"
+          + "\(if (r.roa6Table != null) "roa6 table \(r.roa6Table);\n" else "")"
+          + "\(if (r.aspaTable != null) "aspa table \(r.aspaTable);\n" else "")"
+    )
+      declarations + "\n" + renderBlock(r, "")
+
+  /// Cross-field BGP validation that type constraints cannot express.
+  local const function validateBgp(name: String, common: BgpCommon): Boolean =
+    if (common.interface != null && common.multihop != null)
+      throw("BGP \(name): interface and multihop cannot both be set")
+    else if (common.nextHopSelf == true && common.nextHopKeep == true)
+      throw("BGP \(name): nextHopSelf and nextHopKeep cannot both be true")
+    else
+      true
+
+  /// Cross-field channel validation: import and export each take exactly
+  /// one policy form, and next-hop rewriting cannot be both self and keep.
+  local const function validateChannel(ch: Channel): Boolean =
+    if (List(ch.importAll, ch.importNone, ch.importFilter != null).filter((x) -> x).length > 1)
+      throw("Channel \(ch.family): set only one of importAll, importNone, importFilter")
+    else if (List(ch.exportAll, ch.exportNone, ch.exportFilter != null).filter((x) -> x).length > 1)
+      throw("Channel \(ch.family): set only one of exportAll, exportNone, exportFilter")
+    else if (ch.nextHopSelf == true && ch.nextHopKeep == true)
+      throw("Channel \(ch.family): nextHopSelf and nextHopKeep cannot both be true")
+    else
+      true
+
+  /// Cross-field static route validation: one route action only.
+  local const function validateRoute(r: StaticRoute): Boolean =
+    if (
+      List(r.via != null, r.recursive != null, r.blackhole, r.unreachable, r.prohibit)
+        .filter((x) -> x)
+        .length > 1
+    )
+      throw(
+        "Static route \(r.prefix): set only one of via, recursive, blackhole, unreachable, prohibit"
+      )
+    else if (r.dev != null && (r.recursive != null || r.blackhole || r.unreachable || r.prohibit))
+      throw("Static route \(r.prefix): dev can only accompany via or stand alone")
+    else
+      true
+
+  /// Cross-field RPKI validation that type constraints cannot express.
+  local const function validateRpki(r: Rpki): Boolean =
+    if (r.roa4Table == null && r.roa6Table == null && r.aspaTable == null)
+      throw("RPKI \(r.name ?? "protocol"): set at least one of roa4Table, roa6Table, aspaTable")
+    else if (r.aspaTable != null && r.minVersion != 2)
+      throw("RPKI \(r.name ?? "protocol"): ASPA requires minVersion 2")
+    else if (r.minVersion != null && r.maxVersion != null && r.maxVersion < r.minVersion)
+      throw("RPKI \(r.name ?? "protocol"): maxVersion must be >= minVersion")
+    else if (r.transport == "ssh" && r.sshUser == null)
+      throw("RPKI \(r.name ?? "protocol"): SSH transport requires sshUser")
+    else if (r.transport != "tcp" && (r.tcpAuthentication != null || r.tcpPassword != null))
+      throw("RPKI \(r.name ?? "protocol"): TCP authentication options require transport tcp")
+    else if (
+      r.transport != "ssh"
+        && (r.sshBirdPrivateKey != null || r.sshRemotePublicKey != null || r.sshUser != null)
+    )
+      throw("RPKI \(r.name ?? "protocol"): SSH options require transport ssh")
+    else if (r.tcpPassword != null && r.tcpAuthentication != "md5")
+      throw("RPKI \(r.name ?? "protocol"): tcpPassword requires tcpAuthentication md5")
+    else
+      true
+
+  /// Counts occurrences of a single character in a line, for raw block
+  /// re-indentation.
+  local const function countChar(line: String, ch: String): Int =
+    line.chars.filter((c) -> c == ch).length
+
+  /// Re-indents raw block lines by brace and bracket depth.
+  local const function renderRawLines(
+    lines: List<String>,
+    index: Int,
+    depth: Int,
+    acc: String,
+  ): String =
+    if (index >= lines.length)
+      acc
+    else
+      let (trimmed = lines[index].trim())
+      let (
+        effectiveDepth =
+          if (trimmed.startsWith("}") || trimmed.startsWith("]"))
+            if (depth > 0) depth - 1 else 0
+          else
+            depth
+      )
+      let (
+        delta =
+          countChar(trimmed, "{")
+            + countChar(trimmed, "[") -
+            countChar(trimmed, "}") -
+            countChar(trimmed, "]")
+      )
+      let (nextDepth = if (depth + delta > 0) depth + delta else 0)
+      let (rendered = if (trimmed == "") "" else "    ".repeat(effectiveDepth) + trimmed)
+        renderRawLines(lines, index + 1, nextDepth, acc + rendered + "\n")
+
+  /// Normalizes a raw block: tabs expanded, lines re-indented by depth.
+  local const function normalizeRawBlock(block: String): String =
+    renderRawLines(block.replaceAll("\t", "    ").split("\n"), 0, 0, "").trim() + "\n"
+}
+
+output {
+  renderer = new Renderer {}
+}

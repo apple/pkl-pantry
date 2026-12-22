@@ -1,0 +1,93 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+module cz.nic.bird.tests.full
+
+amends "pkl:test"
+
+import "../Config.pkl" as bird
+
+examples {
+  ["full configuration"] {
+    import("../examples/full.pkl").output.text
+  }
+}
+
+local renderer = new bird.Renderer {}
+
+facts {
+  ["minimal example renders"] {
+    import("../examples/minimal.pkl").output.text.contains("protocol bgp peer1")
+  }
+  ["explicit off renders for switch options"] {
+    renderer
+      .renderValue(new bird.Channel { family = "ipv6"; importTable = false; exportTable = true })
+      .contains("import table off;")
+  }
+  ["unnamed kernel renders without a name"] {
+    renderer.renderValue(new bird.Kernel {}).contains("protocol kernel {")
+  }
+  ["quote escaping in standalone render"] {
+    renderer
+      .renderValue(new bird.BgpSession {
+        name = "peer1"
+        asn = 65001
+        neighbor = "192.0.2.2"
+        description = "a \"quoted\" peer"
+      })
+      .contains("description \"a \\\"quoted\\\" peer\";")
+  }
+  ["fractional seconds are rejected"] {
+    module.catch(() -> (new bird.Device { scanTime = 1.5.s }).scanTimeSeconds) != null
+  }
+  ["sub-millisecond BFD interval is rejected"] {
+    module.catch(() -> (new bird.BfdInterface { pattern = "eth*"; interval = 1.us }).intervalMs)
+      != null
+  }
+  ["zero ASN is rejected"] {
+    module.catch(() -> (new bird.BgpSession { name = "peer1"; asn = 0; neighbor = "192.0.2.2" }).asn)
+      != null
+  }
+  ["reserved name is rejected"] {
+    module.catch(() -> (new bird.Kernel { name = "protocol" }).name) != null
+  }
+  ["conflicting channel import policy is rejected"] {
+    module
+      .catch(() ->
+        renderer.renderValue(new bird.Channel {
+          family = "ipv6"
+          importAll = true
+          importNone = true
+        })
+      )
+      .contains("only one of importAll")
+  }
+  ["conflicting static route actions are rejected"] {
+    module
+      .catch(() ->
+        renderer.renderValue(new bird.Static {
+          routes {
+            new { prefix = "192.0.2.0/24"; via = "192.0.2.1"; blackhole = true }
+          }
+        })
+      )
+      .contains("only one of via")
+  }
+  ["RPKI without a table is rejected"] {
+    module
+      .catch(() -> renderer.renderValue(new bird.Rpki { remote = "127.0.0.1" }))
+      .contains("at least one of")
+  }
+}

@@ -62,6 +62,9 @@ The following packages are maintained in this repo:
 |link:packages/com.influxdata.telegraf[com.influxdata.telegraf]
 |Templates for configuring https://docs.influxdata.com/telegraf[Telegraf], a plugin-driven server agent for collecting and reporting metrics.
 
+|link:packages/cz.nic.bird[cz.nic.bird]
+|Templates for configuring https://bird.nic.cz[BIRD], the BIRD Internet Routing Daemon.
+
 |link:packages/icalendar[icalendar]
 |Library for working with iCalendar data.
 
