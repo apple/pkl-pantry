@@ -1,0 +1,81 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+/// Generates the modules in this package from Cilium's CustomResourceDefinitions.
+///
+/// This is run by `generate.sh`.
+///
+/// Every label selector is mapped to [Common.Selector], rather than having each module declare its own
+/// copy of the same classes.
+module io.cilium.generate
+
+amends "package://pkg.pkl-lang.org/pkl-pantry/k8s.contrib.crd@4.2.9#/generate.pkl"
+
+import "pkl:reflect"
+
+import "Common.pkl"
+
+baseApiGroup = "cilium.io"
+
+/// The names of the properties declared by a class.
+local function propertyNames(clazz: Class): Set<String> = reflect.Class(clazz).properties.keys
+
+local selectorProperties: Set<String> = propertyNames(Common.Selector)
+
+local matchExpressionProperties: Set<String> = propertyNames(Common.MatchExpression)
+
+local function hasProperties(schema, names: Set<String>): Boolean =
+  schema.getPropertyOrNull("properties")?.toMap()?.keys == names
+
+/// Tells if [schema] is a label selector.
+///
+/// Selectors that gain or lose properties are deliberately not matched, and get their own class again.
+local function isSelector(schema): Boolean =
+  hasProperties(schema, selectorProperties)
+    && hasProperties(schema.properties["matchExpressions"].items, matchExpressionProperties)
+
+/// Finds the paths of all label selectors within [schema].
+///
+/// Paths are in the format expected by [converters].
+local function selectorPaths(schema, path: List<String>): List<List<String>> =
+  if (schema is Boolean | Listing | Null)
+    List()
+  else if (isSelector(schema))
+    List(path)
+  else
+    (schema.properties?.toMap() ?? Map()).entries.flatMap((entry) ->
+      selectorPaths(entry.value, path.add(entry.key))
+    )
+      + selectorPaths(schema.items, path.add("[]"))
+      + selectorPaths(schema.additionalProperties, path)
+
+converters {
+  for (crdName, mods in modules.toList().groupBy((it) -> it.crd.metadata.name)) {
+    [crdName] {
+      for (path in mods.flatMap((it) -> selectorPaths(it.rootSchema, List())).toSet()) {
+        [path] = Common.Selector
+      }
+    }
+  }
+}
+
+output {
+  files {
+    // Converted types are imported by their absolute URI. Make this relative to the generated module.
+    [[true]] {
+      text = super.text.replaceAll(reflect.Module(Common).uri, "../Common.pkl")
+    }
+  }
+}

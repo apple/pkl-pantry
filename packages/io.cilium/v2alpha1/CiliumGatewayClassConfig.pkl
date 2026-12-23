@@ -1,0 +1,221 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+/// CiliumGatewayClassConfig is a Kubernetes third-party resource which is used to configure Gateways
+/// owned by GatewayClass.
+///
+/// This module was generated from the CustomResourceDefinition at
+/// <https://raw.githubusercontent.com/cilium/cilium/refs/tags/v1.20.6/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumgatewayclassconfigs.yaml>.
+module io.cilium.v2alpha1.CiliumGatewayClassConfig
+
+extends "package://pkg.pkl-lang.org/pkl-k8s/k8s@1.0.1#/K8sResource.pkl"
+
+import "package://pkg.pkl-lang.org/pkl-k8s/k8s@1.0.1#/apimachinery/pkg/apis/meta/v1/ObjectMeta.pkl"
+
+fixed apiVersion: "cilium.io/v2alpha1"
+
+fixed kind: "CiliumGatewayClassConfig"
+
+/// Standard object's metadata.
+///
+/// More info: <https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata>.
+metadata: ObjectMeta?
+
+/// Spec is a human-readable of a GatewayClass configuration.
+spec: Spec?
+
+/// Status is the status of the policy.
+status: Status?
+
+/// Spec is a human-readable of a GatewayClass configuration.
+class Spec {
+  /// Description helps describe a GatewayClass configuration with more details.
+  description: String(length <= 64)?
+
+  /// Envoy specifies proxy configuration options. These settings control Envoy-specific behavior that is
+  /// not part of the Gateway API standard.
+  envoy: Envoy?
+
+  /// HTTPOptions specifies HTTP connection manager options.
+  httpOptions: HttpOptions?
+
+  /// Service specifies the configuration for the generated Service. Note that not all fields from
+  /// upstream Service.Spec are supported
+  service: Service?
+
+  /// Telemetry specifies observability options for Gateways using this GatewayClass configuration.
+  telemetry: Telemetry?
+}
+
+/// Envoy specifies proxy configuration options. These settings control Envoy-specific behavior that is
+/// not part of the Gateway API standard.
+class Envoy {
+  /// ServerHeaderTransformation controls the HTTP "Server" response header. Defaults to OVERWRITE.
+  ///
+  /// Default if undefined: `"OVERWRITE"`
+  serverHeaderTransformation: ("OVERWRITE" | "APPEND_IF_ABSENT" | "PASS_THROUGH")?
+}
+
+/// HTTPOptions specifies HTTP connection manager options.
+class HttpOptions {
+  /// GRPCWebTranslation controls Envoy's gRPC-web to gRPC request translation.
+  grpcWebTranslation: GrpcWebTranslation?
+}
+
+/// GRPCWebTranslation controls Envoy's gRPC-web to gRPC request translation.
+class GrpcWebTranslation {
+  /// Enabled controls Envoy's gRPC-web to gRPC request translation.
+  ///
+  /// Default if undefined: `true`
+  enabled: Boolean?
+}
+
+/// Service specifies the configuration for the generated Service. Note that not all fields from upstream
+/// Service.Spec are supported
+class Service {
+  /// Sets the Service.Spec.AllocateLoadBalancerNodePorts in generated Service objects to the given
+  /// value.
+  allocateLoadBalancerNodePorts: Boolean?
+
+  /// Sets the Service.Spec.ExternalTrafficPolicy in generated Service objects to the given value.
+  ///
+  /// Default if undefined: `"Cluster"`
+  externalTrafficPolicy: String?
+
+  /// Sets the Service.Spec.IPFamilies in generated Service objects to the given value.
+  ipFamilies: Listing<String>?
+
+  /// Sets the Service.Spec.IPFamilyPolicy in generated Service objects to the given value.
+  ipFamilyPolicy: String?
+
+  /// Sets the Service.Spec.LoadBalancerClass in generated Service objects to the given value.
+  loadBalancerClass: String?
+
+  /// Sets the Service.Spec.LoadBalancerSourceRanges in generated Service objects to the given value.
+  loadBalancerSourceRanges: Listing<String>?
+
+  /// LoadBalancerSourceRangesPolicy defines the policy for the LoadBalancerSourceRanges if the incoming
+  /// traffic is allowed or denied.
+  ///
+  /// Default if undefined: `"Allow"`
+  loadBalancerSourceRangesPolicy: ("Allow" | "Deny")?
+
+  /// Sets the Service.Spec.TrafficDistribution in generated Service objects to the given value.
+  trafficDistribution: String?
+
+  /// Sets the Service.Spec.Type in generated Service objects to the given value. Only LoadBalancer and
+  /// NodePort are supported.
+  ///
+  /// Default if undefined: `"LoadBalancer"`
+  type: ("LoadBalancer" | "NodePort")?
+}
+
+/// Telemetry specifies observability options for Gateways using this GatewayClass configuration.
+class Telemetry {
+  /// AccessLogs configures Envoy access logging for generated Gateway listeners.
+  accessLogs: Listing<AccessLog>(length.isBetween(1, 8))?
+}
+
+/// AccessLogs defines an Envoy access log configuration, including its output format and the generated
+/// proxy components that should emit it. Access logs are currently written to Envoy stdout.
+class AccessLog {
+  /// Format specifies the access log output format.
+  format: "JSON" | "Text"
+
+  /// JSON maps access log field names to Envoy command operators. It is used when Format is "JSON". For
+  /// available format specifiers, see the Envoy documentation: -
+  /// https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage Note:
+  /// Always refer to the documentation matching the specific Envoy version you are running. The
+  /// following Cilium-specific formatters are also supported: - %CILIUM_GATEWAY_NAME% -- replaced with
+  /// the Gateway resource name. - %CILIUM_GATEWAY_NAMESPACE% -- replaced with the Gateway resource
+  /// namespace.
+  ///
+  /// Default if undefined: `{ ["authority"] = "%REQUEST_HEADER(:AUTHORITY)%" ["bytes_received"] =
+  /// "%BYTES_RECEIVED%" ["bytes_sent"] = "%BYTES_SENT%" ["duration"] = "%DURATION%" ["method"] =
+  /// "%REQUEST_HEADER(:METHOD)%" ["path"] = "%REQUEST_HEADER(X-ENVOY-ORIGINAL-PATH?:PATH)%" ["protocol"]
+  /// = "%PROTOCOL%" ["request_id"] = "%REQUEST_HEADER(X-REQUEST-ID)%" ["response_code"] =
+  /// "%RESPONSE_CODE%" ["response_flags"] = "%RESPONSE_FLAGS%" ["start_time"] = "%START_TIME%"
+  /// ["upstream_host"] = "%UPSTREAM_HOST%" ["upstream_service_time"] =
+  /// "%RESPONSE_HEADER(X-ENVOY-UPSTREAM-SERVICE-TIME)%" ["user_agent"] = "%REQUEST_HEADER(USER-AGENT)%"
+  /// ["x_forwarded_for"] = "%REQUEST_HEADER(X-FORWARDED-FOR)%" }`
+  json: Mapping<String, String>(length.isBetween(1, 64))?
+
+  /// Targets specifies the generated Envoy proxy components where access logs are emitted. If omitted,
+  /// access logs are emitted for HTTP traffic only. HTTP targets Envoy HTTP connection managers. TCP
+  /// targets Envoy TCP proxies, including TLS passthrough.
+  ///
+  /// Default if undefined: `{ "HTTP" }`
+  targets: Listing<"HTTP" | "TCP">(!isEmpty)?
+
+  /// Text specifies the Envoy access log format string. It is used when Format is "Text". For available
+  /// format specifiers, see the Envoy documentation: -
+  /// https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage Note:
+  /// Always refer to the documentation matching the specific Envoy version you are running. The
+  /// following Cilium-specific formatters are also supported: - %CILIUM_GATEWAY_NAME% -- replaced with
+  /// the Gateway resource name. - %CILIUM_GATEWAY_NAMESPACE% -- replaced with the Gateway resource
+  /// namespace.
+  ///
+  /// Default if undefined: `#"[%START_TIME%] "%REQUEST_HEADER(:METHOD)%
+  /// %REQUEST_HEADER(X-ENVOY-ORIGINAL-PATH?:PATH)% %PROTOCOL%" %RESPONSE_CODE% %RESPONSE_FLAGS%
+  /// %BYTES_RECEIVED% %BYTES_SENT% %DURATION% %RESPONSE_HEADER(X-ENVOY-UPSTREAM-SERVICE-TIME)%
+  /// "%REQUEST_HEADER(X-FORWARDED-FOR)%" "%REQUEST_HEADER(USER-AGENT)%" "%REQUEST_HEADER(X-REQUEST-ID)%"
+  /// "%REQUEST_HEADER(:AUTHORITY)%" "%UPSTREAM_HOST%""#`
+  text: String(length.isBetween(1, 4096))?
+}
+
+/// Status is the status of the policy.
+class Status {
+  /// Current service state
+  conditions: Listing<Condition>?
+}
+
+/// Condition contains details for one aspect of the current state of this API Resource.
+class Condition {
+  /// lastTransitionTime is the last time the condition transitioned from one status to another. This
+  /// should be when the underlying condition changed. If that is not known, then using the time when the
+  /// API field changed is acceptable.
+  lastTransitionTime: String
+
+  /// message is a human readable message indicating details about the transition. This may be an empty
+  /// string.
+  message: String(length <= 32768)
+
+  /// observedGeneration represents the .metadata.generation that the condition was set based upon. For
+  /// instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration
+  /// is 9, the condition is out of date with respect to the current state of the instance.
+  observedGeneration: Int(isPositive)?
+
+  /// reason contains a programmatic identifier indicating the reason for the condition's last
+  /// transition. Producers of specific condition types may define expected values and meanings for this
+  /// field, and whether the values are considered a guaranteed API. The value should be a CamelCase
+  /// string. This field may not be empty.
+  reason: String(
+    length.isBetween(1, 1024),
+    matches(Regex("^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$"))
+  )
+
+  /// status of the condition, one of True, False, Unknown.
+  status: "True" | "False" | "Unknown"
+
+  /// type of condition in CamelCase or in foo.example.com/CamelCase.
+  type: String(
+    length <= 316,
+    matches(
+      Regex(
+        #"^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$"#
+      )
+    )
+  )
+}

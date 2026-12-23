@@ -1,0 +1,81 @@
+//===----------------------------------------------------------------------===//
+// Copyright © 2026 Apple Inc. and the Pkl project authors. All rights reserved.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//===----------------------------------------------------------------------===//
+module io.cilium.tests.Common
+
+amends "pkl:test"
+
+import "pkl:reflect"
+
+import "../Common.pkl"
+import "../v2/CiliumBGPAdvertisement.pkl"
+import "../v2/CiliumEgressGatewayPolicy.pkl"
+
+import* "../v2*/*.pkl" as allResources
+
+local sharedSelector: Common.Selector = new {
+  matchLabels {
+    ["app"] = "gateway"
+  }
+  matchExpressions {
+    new {
+      key = "tier"
+      operator = "In"
+      values { "frontend" }
+    }
+  }
+}
+
+local advertisement: CiliumBGPAdvertisement = new {
+  spec {
+    advertisements {
+      new {
+        advertisementType = "Service"
+        selector = sharedSelector
+      }
+    }
+  }
+}
+
+local egressPolicy: CiliumEgressGatewayPolicy = new {
+  spec {
+    destinationCIDRs { "0.0.0.0/0" }
+    egressGateway {
+      nodeSelector = sharedSelector
+    }
+    selectors {
+      new { podSelector = sharedSelector }
+    }
+  }
+}
+
+facts {
+  ["selectors can be reused across resources"] {
+    advertisement.spec.advertisements[0].selector == sharedSelector
+    egressPolicy.spec!!.egressGateway.nodeSelector == sharedSelector
+    egressPolicy.spec!!.selectors[0].podSelector == sharedSelector
+    advertisement.output.text.contains("app: gateway")
+    egressPolicy.output.text.contains("app: gateway")
+  }
+  ["resources do not declare their own label selectors"] {
+    for (_, resource in allResources) {
+      reflect
+        .Module(resource)
+        .classes
+        .values
+        .every((clazz) -> !clazz.properties.containsKey("matchLabels"))
+    }
+  }
+}
