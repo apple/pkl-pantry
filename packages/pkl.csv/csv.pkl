@@ -95,13 +95,13 @@ class Renderer extends ValueRenderer {
                 "Invalid input: CSV can only render rows with all the same properties. Expecting keys: \(headerKeys.join(",")). Received: \(row)."
               )
             }
-            when (includeHeader) {
-              for (column in headerKeys) {
-                renderValue(mapOf(row).getOrNull(column))
+            when (!includeHeader && row is ListLike) {
+              for (column in row.toList()) {
+                renderValue(column)
               }
             } else {
-              for (column in if (row is ListLike) row.toList() else row.toMap().values) {
-                renderValue(column)
+              for (column in headerKeys) {
+                renderValue(mapOf(row).getOrNull(column))
               }
             }
           }.join(",")
