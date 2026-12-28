@@ -39,6 +39,7 @@ database {
   }
   connection_max = 5000
   enabled = true
+  replicas = new Listing<String> {}
   datasource_properties = new Mapping<String, String> {
     ["driverClassName"] = "com.mysql.jdbc.Driver"
     ["initialSize"] = "5"
@@ -127,6 +128,7 @@ dog {
     }
     age = NaN
     maxAge = Infinity
+    minAge = -Infinity
   }
 }
 

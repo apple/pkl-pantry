@@ -18,6 +18,7 @@ examples {
     name = "java_runtime"
     mbean = "java.lang:type=Runtime"
     paths = [ "Uptime" ]
+    tag_keys = []
     """
   }
   ["diskioInput.toml"] {
@@ -117,9 +118,9 @@ examples {
   ["simple.toml"] {
     """
     [[outputs.file]]
+    files = []
     data_format = "json"
     json_timestamp_units = "5s"
-    
     
     [[inputs.cpu]]
     percpu = false

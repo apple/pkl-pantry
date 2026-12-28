@@ -138,8 +138,9 @@ class Renderer extends ValueRenderer {
   local function getList(obj: ListLike | Dynamic) = if (obj is List) obj else obj.toList()
 
   /// Determine if we should render this value as an array of tables or not.
-  /// A value is an array of tables if all of the inhabitants are table-like.
-  local function isTableArray(value: Any) = value is List && value.every((elem) -> elem is Map)
+  /// A value is an array of tables if it has inhabitants and all of them are table-like.
+  local function isTableArray(value: Any) =
+    value is List && !value.isEmpty && value.every((elem) -> elem is Map)
 
   local function isTableTypeProp(value: Any) = value is Map || isTableArray(value)
 
@@ -151,6 +152,8 @@ class Renderer extends ValueRenderer {
       "nan"
     else if (value == Infinity)
       "inf"
+    else if (value == -Infinity)
+      "-inf"
     else if (value is String)
       renderString(value)
     else if (value is Number | Boolean)
@@ -168,7 +171,10 @@ class Renderer extends ValueRenderer {
           .join(", ")
         + " }"
     else if (value is List)
-      "[ " + value.map((elem) -> renderInlineValue(elem)).join(", ") + " ]"
+      if (value.isEmpty)
+        "[]"
+      else
+        "[ " + value.map((elem) -> renderInlineValue(elem)).join(", ") + " ]"
     else
       throw("Not sure how to render value: \(value). Try defining a converter for this type.")
 
