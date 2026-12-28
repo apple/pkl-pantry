@@ -187,6 +187,30 @@ facts {
       .startsWith("Invalid input: CSV can only render rows with all the same properties.")
   }
 
+  ["Rendering without header keeps columns aligned"] {
+    local rows = new Listing {
+      new Dynamic { foo = 1; bar = 2 }
+      new Dynamic { bar = 4; foo = 3 }
+    }
+    local polymorphicRows = (rows) {
+      new Dynamic { bar = 6; baz = 7 }
+    }
+
+    anon(rows) == "1,2\r\n3,4\r\n"
+
+    new csv.Renderer {
+      includeHeader = false
+      unification = "drop"
+    }.renderDocument(polymorphicRows)
+      == "1,2\r\n3,4\r\n,6\r\n"
+
+    new csv.Renderer {
+      includeHeader = false
+      unification = "pad"
+    }.renderDocument(polymorphicRows)
+      == "1,2,\r\n3,4,\r\n,6,7\r\n"
+  }
+
   ["Rendering errors"] {
     module
       .catch(() -> doc(new Dynamic { Map("foo", 1, "bar", 2); Map("foo", 1) }))
