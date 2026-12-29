@@ -395,7 +395,7 @@ typealias LabelType = "created" | "edited" | "deleted"
 class MergeGroup extends Trigger {
   types: Listing<MergeGroupType>?
 }
-typealias MergeGroupType = "checked_requested"
+typealias MergeGroupType = "checks_requested"
 
 class Milestone extends Trigger {
   types: Listing<MilestoneType>?
