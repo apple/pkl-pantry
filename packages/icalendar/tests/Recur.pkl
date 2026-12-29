@@ -105,6 +105,26 @@ facts {
       }.toString()
     ) != null
 
+    // bymonthday can be used with monthly frequency
+    new Recur {
+      dtstart = Date.Date("20000101")
+      freq = "MONTHLY"
+      bymonthday { 2; 15 }
+    }.toString()
+      == """
+      DTSTART;VALUE=DATE:20000101
+      RRULE:FREQ=MONTHLY;BYMONTHDAY=2,15
+      """
+
+    // bymonthday cannot be used with weekly frequency
+    module.catchOrNull(() ->
+      new Recur {
+        dtstart = Date.Date("20000101")
+        freq = "WEEKLY"
+        bymonthday { 2; 15 }
+      }.toString()
+    ) != null
+
     // bysetpos cannot be used without another by* property
     module.catchOrNull(() ->
       new Recur {

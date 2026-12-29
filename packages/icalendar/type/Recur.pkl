@@ -110,7 +110,7 @@ byday: Listing<
 ///
 /// Negative values represent days counting back from the end of a month.
 /// For example, -10 represents the tenth to the last day of the month.
-bymonthday: Listing<Int(isBetween(-31, 31), this != 0)>(!isEmpty, freq != "MONTHLY")?
+bymonthday: Listing<Int(isBetween(-31, 31), this != 0)>(!isEmpty, freq != "WEEKLY")?
 
 /// The BYYEARDAY rule part specifies one or more days of the year.
 ///
