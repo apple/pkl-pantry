@@ -17,6 +17,35 @@ module io.prometheus.tests.configuration
 
 amends "pkl:test"
 
+import "../Configuration.pkl"
+
+facts {
+  ["DNS refresh interval and proxy connect headers use the names Prometheus expects"] {
+    local text =
+      new Configuration {
+        scrape_configs {
+          new {
+            job_name = "my-job"
+            proxy_connect_header {
+              ["X-Token"] { "abc" }
+            }
+            dns_sd_configs {
+              new {
+                names { "example.com" }
+                refresh_interval = 15.s
+              }
+            }
+          }
+        }
+      }
+        .output
+        .text
+
+    text.contains("refresh_interval: 15s")
+    text.contains("proxy_connect_header:")
+  }
+}
+
 examples {
   ["basic configuration"] {
     import("../examples/configuration.pkl").output.text
