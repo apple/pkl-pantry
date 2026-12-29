@@ -309,7 +309,7 @@ class DnsSdConfig {
   /// The time after which the provided names are refreshed.
   ///
   /// Default if unspecified: `30.s`
-  refresh_internal: Duration?
+  refresh_interval: Duration?
 }
 
 class NamespaceSpec {
@@ -675,7 +675,7 @@ abstract class ProxyConfig {
   proxy_from_environment: Boolean?
 
   /// Specifies headers to send to proxies during CONNECT requests.
-  proxy_connect_haeder: Mapping<String, Listing<String>>?
+  proxy_connect_header: Mapping<String, Listing<String>>?
 }
 
 abstract class HttpClientConfig extends ProxyConfig {
