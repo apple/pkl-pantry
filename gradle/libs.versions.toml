@@ -2,7 +2,7 @@
 pkl = "0.33.0"
 ktfmt = "0.64"
 kotlin = "2.4.20"
-spotless = "8.10.2"
+spotless = "8.12.0"
 
 [plugins]
 pkl = { id = "org.pkl-lang", version.ref = "pkl" }
