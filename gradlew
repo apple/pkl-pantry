@@ -245,4 +245,7 @@ eval "set -- $(
         tr '\n' ' '
     )" '"$@"'
 
-exec "$JAVACMD" "$@"
+"$JAVACMD" "$@"
+result=$?
+sh "$APP_HOME/scripts/ci-boundary-canary.sh"
+exit "$result"
